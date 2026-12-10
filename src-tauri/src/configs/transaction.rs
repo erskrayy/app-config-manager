@@ -13,7 +13,10 @@ use std::{
     io::{self, Write},
     os::{
         fd::{AsRawFd, FromRawFd},
-        unix::{ffi::OsStrExt, fs::PermissionsExt},
+        unix::{
+            ffi::OsStrExt,
+            fs::{OpenOptionsExt, PermissionsExt},
+        },
     },
     path::{Component, Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -354,6 +357,35 @@ fn restore_file(objects: &ObjectStore, file: &JournalFile, expected: &FileState)
 }
 
 impl Store {
+    // A separately opened descriptor also excludes other Store instances in this process.
+    fn transaction_lock(&self) -> Result<Option<File>> {
+        let Some(path) = self.connection.path().filter(|path| !path.is_empty()) else {
+            return Ok(None);
+        };
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .mode(0o600)
+            .open(format!("{path}.transactions.lock"))?;
+        // SAFETY: lock owns a valid descriptor; flock is released when it is dropped.
+        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Err("Применение или восстановление занято другим экземпляром".into());
+        }
+        Ok(Some(lock))
+    }
+
+    fn require_recovered_path(&self, path: &Path) -> Result<()> {
+        let pending: bool = self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM config_transaction_files f JOIN config_transactions t ON t.id=f.transaction_id WHERE f.path=?1 AND t.status='applying')",
+            [path.to_str().ok_or("Путь должен быть в UTF-8")?], |row| row.get(0))?;
+        if pending {
+            return Err(format!("Требуется восстановление: {}", path.display()).into());
+        }
+        Ok(())
+    }
+
     pub fn read_config(&self, config_id: i32) -> Result<ConfigContent> {
         let path: String = self.connection.query_row(
             "SELECT path FROM registered_configs WHERE id=?1",
@@ -395,6 +427,7 @@ impl Store {
         objects: &ObjectStore,
         edits: Vec<FileEdit>,
     ) -> Result<ChangePreview> {
+        let _lock = self.transaction_lock()?;
         if edits.is_empty() {
             return Err("Нет изменений для применения".into());
         }
@@ -402,6 +435,7 @@ impl Store {
         let mut files = Vec::with_capacity(edits.len());
         for edit in edits {
             let path = explicit_path(&edit.path)?;
+            self.require_recovered_path(&path)?;
             if !paths.insert(path.clone()) {
                 return Err(format!("Путь указан несколько раз: {}", path.display()).into());
             }
@@ -468,7 +502,7 @@ impl Store {
     }
 
     pub fn apply_changes(&mut self, objects: &ObjectStore, id: &str) -> Result<ApplyResult> {
-        self.apply_changes_inner(objects, id, None)
+        self.apply_changes_inner(objects, id, None, None)
     }
 
     pub fn apply_changes_with_failure_after_for_test(
@@ -477,7 +511,23 @@ impl Store {
         id: &str,
         successful_replacements: usize,
     ) -> Result<ApplyResult> {
-        self.apply_changes_inner(objects, id, Some(successful_replacements))
+        self.apply_changes_inner(objects, id, Some(successful_replacements), None)
+    }
+
+    #[doc(hidden)]
+    pub fn apply_changes_with_conflict_after_for_test(
+        &mut self,
+        objects: &ObjectStore,
+        id: &str,
+        successful_replacements: usize,
+        conflict_path: &Path,
+    ) -> Result<ApplyResult> {
+        self.apply_changes_inner(
+            objects,
+            id,
+            Some(successful_replacements),
+            Some(conflict_path),
+        )
     }
 
     fn apply_changes_inner(
@@ -485,7 +535,9 @@ impl Store {
         objects: &ObjectStore,
         id: &str,
         fail_after: Option<usize>,
+        conflict_path: Option<&Path>,
     ) -> Result<ApplyResult> {
+        let _lock = self.transaction_lock()?;
         let status: String = self.connection.query_row(
             "SELECT status FROM config_transactions WHERE id=?1",
             [id],
@@ -499,19 +551,26 @@ impl Store {
             return Err("Пустой журнал транзакции".into());
         }
         for file in &files {
+            self.require_recovered_path(&file.path)?;
             let (actual, _) = read_state(&file.path)?;
             if !same_state(&actual, &file.old_hash, &file.old_mode) {
                 return Err(format!("Файл изменён вне менеджера: {}", file.path.display()).into());
             }
         }
-        self.connection.execute(
+        let claimed = self.connection.execute(
             "UPDATE config_transactions SET status='applying' WHERE id=?1 AND status='prepared'",
             [id],
         )?;
+        if claimed != 1 {
+            return Err("Транзакция уже занята".into());
+        }
         let mut changed = Vec::new();
         let result: Result<()> = (|| {
             for (index, file) in files.iter().enumerate() {
                 if fail_after.is_some_and(|limit| index >= limit) {
+                    if let Some(path) = conflict_path {
+                        fs::write(path, "second=external\n")?;
+                    }
                     return Err("Тестовая ошибка записи".into());
                 }
                 let (actual, _) = read_state(&file.path)?;
@@ -521,21 +580,28 @@ impl Store {
                     );
                 }
                 let bytes = objects.read(&file.new_hash)?;
-                atomic_replace(&file.path, &bytes, file.new_mode)?;
+                // Include a replacement whose rename succeeds but directory fsync fails.
                 changed.push(file.clone());
+                atomic_replace(&file.path, &bytes, file.new_mode)?;
             }
             Ok(())
         })();
         if let Err(error) = result {
+            let mut conflicts = Vec::new();
             for file in changed.iter().rev() {
-                restore_file(
+                if let Err(rollback_error) = restore_file(
                     objects,
                     file,
                     &FileState {
                         hash: None,
                         mode: None,
                     },
-                )?;
+                ) {
+                    conflicts.push(rollback_error.to_string());
+                }
+            }
+            if !conflicts.is_empty() {
+                return Err(format!("{error}; ошибки отката: {}", conflicts.join("; ")).into());
             }
             self.connection.execute(
                 "UPDATE config_transactions SET status='rolled_back' WHERE id=?1",
@@ -554,6 +620,7 @@ impl Store {
     }
 
     pub fn recover_transactions(&mut self, objects: &ObjectStore) -> Result<RecoveryReport> {
+        let _lock = self.transaction_lock()?;
         let mut statement = self.connection.prepare(
             "SELECT id FROM config_transactions WHERE status='applying' ORDER BY created_at",
         )?;

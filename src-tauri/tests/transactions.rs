@@ -203,6 +203,47 @@ fn second_file_failure_rolls_back_the_first_file() {
 }
 
 #[test]
+fn rollback_attempts_every_changed_file_after_a_conflict() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let objects = fixture.objects();
+    let first = fixture.file("a.conf", "first=old\n");
+    let second = fixture.file("b.conf", "second=old\n");
+    let third = fixture.file("c.conf", "third=old\n");
+    for path in [&first, &second, &third] {
+        store.register_config(APP, path).unwrap();
+    }
+    let preview = store
+        .prepare_changes(
+            &objects,
+            vec![
+                FileEdit::new(&first, "first=new\n"),
+                FileEdit::new(&second, "second=new\n"),
+                FileEdit::new(&third, "third=new\n"),
+            ],
+        )
+        .unwrap();
+    let connection = rusqlite::Connection::open(fixture.root.join("history.sqlite3")).unwrap();
+    let error = store
+        .apply_changes_with_conflict_after_for_test(&objects, &preview.id, 2, &second)
+        .unwrap_err();
+    assert!(error.to_string().contains("отката") || error.to_string().contains("внешне"));
+    assert_eq!(fs::read_to_string(&first).unwrap(), "first=old\n");
+    assert_eq!(fs::read_to_string(&second).unwrap(), "second=external\n");
+    assert_eq!(fs::read_to_string(&third).unwrap(), "third=old\n");
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT status FROM config_transactions WHERE id=?1",
+                [&preview.id],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+        "applying"
+    );
+}
+
+#[test]
 fn recovery_restores_files_after_interrupted_apply() {
     let fixture = Fixture::new();
     let mut store = fixture.store();
@@ -237,4 +278,60 @@ fn recovery_restores_files_after_interrupted_apply() {
     let report: RecoveryReport = reopened.recover_transactions(&objects).unwrap();
     assert_eq!(report.recovered, 1);
     assert_eq!(fs::read_to_string(path).unwrap(), "enabled = false\n");
+}
+
+#[test]
+fn pending_recovery_blocks_overlapping_previews() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let objects = fixture.objects();
+    let path = fixture.file("settings.ini", "enabled=false\n");
+    store.register_config(APP, &path).unwrap();
+    let preview = store
+        .prepare_changes(&objects, vec![FileEdit::new(&path, "enabled=true\n")])
+        .unwrap();
+    let connection = rusqlite::Connection::open(fixture.root.join("history.sqlite3")).unwrap();
+    connection
+        .execute(
+            "UPDATE config_transactions SET status='applying' WHERE id=?1",
+            [&preview.id],
+        )
+        .unwrap();
+    fs::write(&path, "external=change\n").unwrap();
+    assert_eq!(
+        store
+            .recover_transactions(&objects)
+            .unwrap()
+            .conflicts
+            .len(),
+        1
+    );
+    let error = store
+        .prepare_changes(&objects, vec![FileEdit::new(&path, "enabled=true\n")])
+        .unwrap_err();
+    assert!(error.to_string().contains("восстановление"));
+    assert_eq!(fs::read_to_string(path).unwrap(), "external=change\n");
+}
+
+#[test]
+fn another_process_lock_prevents_recovery_and_apply() {
+    use std::os::fd::AsRawFd;
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let objects = fixture.objects();
+    let path = fixture.file("settings.ini", "enabled=false\n");
+    store.register_config(APP, &path).unwrap();
+    let preview = store
+        .prepare_changes(&objects, vec![FileEdit::new(&path, "enabled=true\n")])
+        .unwrap();
+    let lock = fs::File::create(fixture.root.join("history.sqlite3.transactions.lock")).unwrap();
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
+    );
+    assert!(store.apply_changes(&objects, &preview.id).is_err());
+    assert!(store.recover_transactions(&objects).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "enabled=false\n");
+    drop(lock);
+    store.apply_changes(&objects, &preview.id).unwrap();
 }
