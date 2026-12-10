@@ -12,7 +12,7 @@ const apps = [
 ];
 
 test('search filters real inventory while source errors stay visible', async () => {
-  vi.mocked(invoke).mockResolvedValue({ apps, source_errors: [{ source: 'flatpak:user', message: 'Источник недоступен' }] });
+  vi.mocked(invoke).mockImplementation(async command => command === 'describe_app' ? 'Distributed version control system' : { apps, source_errors: [{ source: 'flatpak:user', message: 'Источник недоступен' }] });
   render(<App />);
   expect(await screen.findByRole('button', { name: /Firefox/ })).toBeInTheDocument();
   await userEvent.type(screen.getByRole('searchbox'), 'gIT');
@@ -24,13 +24,34 @@ test('search filters real inventory while source errors stay visible', async () 
   expect(within(details).getByText('2.50-1')).toBeInTheDocument();
   expect(within(details).getByText(/Foreign/, { selector: 'dd' })).toBeInTheDocument();
   expect(within(details).getByText('Не проверяется')).toBeInTheDocument();
+  expect(await within(details).findByText('Distributed version control system')).toBeInTheDocument();
 });
 
 test('rescan failure retains the previously displayed inventory', async () => {
-  vi.mocked(invoke).mockResolvedValueOnce({ apps, source_errors: [] }).mockRejectedValueOnce('IPC unavailable');
+  let scans = 0;
+  vi.mocked(invoke).mockImplementation(async command => {
+    if (command === 'describe_app') return null;
+    if (scans++ === 0) return { apps, source_errors: [] };
+    throw 'IPC unavailable';
+  });
   render(<App />);
   await screen.findByRole('button', { name: /Firefox/ });
   await userEvent.click(screen.getByRole('button', { name: /Сканировать/ }));
   expect(await screen.findByRole('alert')).toHaveTextContent('IPC unavailable');
   expect(screen.getByRole('button', { name: /Firefox/ })).toBeInTheDocument();
+});
+
+test('an old description response cannot overwrite the selected package', async () => {
+  let finishGit!: (value: string) => void;
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === 'scan_inventory') return Promise.resolve({ apps, source_errors: [] });
+    if ((args as { appId: string }).appId === 'pacman:git') return new Promise<string>(resolve => { finishGit = resolve; });
+    return Promise.resolve('Web browser');
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole('button', { name: /Firefox/ }));
+  expect(await screen.findByText('Web browser')).toBeInTheDocument();
+  finishGit('Version control');
+  expect(screen.queryByText('Version control')).not.toBeInTheDocument();
+  expect(screen.getByText('Web browser')).toBeInTheDocument();
 });

@@ -1,0 +1,25 @@
+{
+  "geometry": [
+    1280,
+    840
+  ],
+  "description": [
+    "Firefox",
+    "org.mozilla.firefox",
+    "Fast, Private & Safe Web Browser\n",
+    "Fast, Private & Safe Web Browser",
+    "Версия приложения",
+    "158.0",
+    "158.0",
+    "Установка",
+    "system",
+    "Ветка",
+    "stable",
+    "Архитектура",
+    "x86_64",
+    "Обновления",
+    "Не проверяется",
+    "￼Commit"
+  ],
+  "flatpak_rows": 21
+}

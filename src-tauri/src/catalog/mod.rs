@@ -1,3 +1,4 @@
+pub mod description;
 pub mod flatpak;
 pub mod model;
 pub mod pacman;
