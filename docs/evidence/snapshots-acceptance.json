@@ -1,0 +1,12 @@
+{
+  "copy_only": true,
+  "live_source_unchanged": true,
+  "snapshot_count": 1,
+  "persisted_after_restart": true,
+  "exact_diff": "--- snapshot\n+++ current\n@@ -27,7 +27,7 @@\n     }\n     Timer {\n         id: reconnect\n-        interval: 1000\n+        interval: 1200\n         onTriggered: if (Quickshell.screens.length > 0) Quickshell.reload(true)\n     }\n     function pick(l, n) {\n\n",
+  "source_sha256": "8ee1266789e3398db1e45c5262655da8ab1581ffef92811c9b50dd1c2f11e752",
+  "window_size": [
+    1280,
+    840
+  ]
+}

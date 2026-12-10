@@ -1,5 +1,6 @@
 use app_config_manager::catalog::history::HistoryEvent;
 use app_config_manager::catalog::model::*;
+use app_config_manager::snapshots::{ConfigRecord, FileDiff, SnapshotFile, SnapshotRecord};
 use ts_rs::TS;
 
 fn main() {
@@ -13,6 +14,10 @@ fn main() {
         SourceError::decl(&config),
         InventoryReport::decl(&config),
         HistoryEvent::decl(&config),
+        ConfigRecord::decl(&config),
+        SnapshotRecord::decl(&config),
+        SnapshotFile::decl(&config),
+        FileDiff::decl(&config),
     ];
     let output = format!(
         "// Generated from Rust models by npm run contracts. Do not edit.\n{}\n",

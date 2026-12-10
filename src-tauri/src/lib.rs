@@ -1,4 +1,6 @@
 pub mod catalog;
+pub mod configs;
+pub mod snapshots;
 pub mod storage;
 
 #[cfg(feature = "desktop")]
@@ -16,13 +18,22 @@ pub fn run() {
             app.manage(commands::AppState {
                 store: std::sync::Arc::new(std::sync::Mutex::new(store)),
                 scan_lock: tokio::sync::Mutex::new(()),
+                objects: std::sync::Arc::new(
+                    snapshots::ObjectStore::open(directory.join("objects"))
+                        .map_err(std::io::Error::other)?,
+                ),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::scan_inventory,
             commands::list_app_history,
-            commands::describe_app
+            commands::describe_app,
+            commands::register_config,
+            commands::list_configs,
+            commands::create_snapshot,
+            commands::list_snapshots,
+            commands::diff_snapshot
         ])
         .run(tauri::generate_context!())
         .expect("Не удалось запустить менеджер программ");

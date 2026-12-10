@@ -1,5 +1,6 @@
 use crate::{
     catalog::{self, history::HistoryEvent, model::InventoryReport},
+    snapshots::{ConfigRecord, FileDiff, ObjectStore, SnapshotRecord},
     storage::Store,
 };
 use std::sync::{Arc, Mutex};
@@ -7,6 +8,71 @@ use std::sync::{Arc, Mutex};
 pub struct AppState {
     pub store: Arc<Mutex<Store>>,
     pub scan_lock: tokio::sync::Mutex<()>,
+    pub objects: Arc<ObjectStore>,
+}
+
+async fn snapshot_task<T, F>(state: &AppState, operation: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut Store) -> crate::snapshots::Result<T> + Send + 'static,
+{
+    let database = state.store.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut store = database.lock().map_err(|e| e.to_string())?;
+        operation(&mut store).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn register_config(
+    app_id: String,
+    path: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<i32, String> {
+    snapshot_task(&state, move |store| store.register_config(&app_id, path)).await
+}
+
+#[tauri::command]
+pub async fn list_configs(
+    app_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<ConfigRecord>, String> {
+    snapshot_task(&state, move |store| store.list_configs(&app_id)).await
+}
+
+#[tauri::command]
+pub async fn create_snapshot(
+    app_id: String,
+    label: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<i32, String> {
+    let objects = state.objects.clone();
+    snapshot_task(&state, move |store| {
+        store.create_snapshot(&objects, &app_id, &label)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn list_snapshots(
+    app_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<SnapshotRecord>, String> {
+    snapshot_task(&state, move |store| store.list_snapshots(&app_id)).await
+}
+
+#[tauri::command]
+pub async fn diff_snapshot(
+    snapshot_id: i32,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<FileDiff>, String> {
+    let objects = state.objects.clone();
+    snapshot_task(&state, move |store| {
+        store.diff_snapshot(&objects, snapshot_id)
+    })
+    .await
 }
 
 #[tauri::command]

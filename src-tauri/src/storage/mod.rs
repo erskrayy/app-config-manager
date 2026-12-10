@@ -9,7 +9,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 pub struct Store {
-    connection: Connection,
+    pub(crate) connection: Connection,
 }
 impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
@@ -18,10 +18,14 @@ impl Store {
         connection.pragma_update(None, "foreign_keys", true)?;
         let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        match version {
-            0 => tx.execute_batch(include_str!("001_history.sql"))?,
-            1 => (),
-            _ => return Err("База создана более новой версией приложения".into()),
+        if version > 2 {
+            return Err("База создана более новой версией приложения".into());
+        }
+        if version < 1 {
+            tx.execute_batch(include_str!("001_history.sql"))?;
+        }
+        if version < 2 {
+            tx.execute_batch(include_str!("002_snapshots.sql"))?;
         }
         tx.commit()?;
         Ok(Self { connection })

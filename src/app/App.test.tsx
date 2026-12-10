@@ -12,7 +12,7 @@ const apps = [
 ];
 
 test('search filters real inventory while source errors stay visible', async () => {
-  vi.mocked(invoke).mockImplementation(async command => command === 'list_app_history' ? [] : command === 'describe_app' ? 'Distributed version control system' : { apps, source_errors: [{ source: 'flatpak:user', message: 'Источник недоступен' }] });
+  vi.mocked(invoke).mockImplementation(async command => command.startsWith('list_') ? [] : command === 'describe_app' ? 'Distributed version control system' : { apps, source_errors: [{ source: 'flatpak:user', message: 'Источник недоступен' }] });
   render(<App />);
   expect(await screen.findByRole('button', { name: /Firefox/ })).toBeInTheDocument();
   await userEvent.type(screen.getByRole('searchbox'), 'gIT');
@@ -31,7 +31,7 @@ test('rescan failure retains the previously displayed inventory', async () => {
   let scans = 0;
   vi.mocked(invoke).mockImplementation(async command => {
     if (command === 'describe_app') return null;
-    if (command === 'list_app_history') return [];
+    if (command.startsWith('list_')) return [];
     if (scans++ === 0) return { apps, source_errors: [] };
     throw 'IPC unavailable';
   });
@@ -46,7 +46,7 @@ test('an old description response cannot overwrite the selected package', async 
   let finishGit!: (value: string) => void;
   vi.mocked(invoke).mockImplementation((command, args) => {
     if (command === 'scan_inventory') return Promise.resolve({ apps, source_errors: [] });
-    if (command === 'list_app_history') return Promise.resolve([]);
+    if (command.startsWith('list_')) return Promise.resolve([]);
     if ((args as { appId: string }).appId === 'pacman:git') return new Promise<string>(resolve => { finishGit = resolve; });
     return Promise.resolve('Web browser');
   });
@@ -62,6 +62,7 @@ test('selected package shows observed version history and retains its descriptio
   vi.mocked(invoke).mockImplementation(async command => {
     if (command === 'scan_inventory') return { apps, source_errors: [] };
     if (command === 'describe_app') return 'Distributed version control system';
+    if (command === 'list_configs' || command === 'list_snapshots') return [];
     return [
       { app_id: 'pacman:git', kind: 'version_changed', detected_at: '2026-12-10T12:00:00.000Z', installed_version: '2.50-1', previous_version: '2.49-1', commit: null, previous_commit: null },
       { app_id: 'pacman:git', kind: 'first_seen', detected_at: '2026-12-09T12:00:00.000Z', installed_version: '2.49-1', previous_version: null, commit: null, previous_commit: null },
@@ -82,6 +83,7 @@ test('history refreshes after scan and ignores a response for an old selection',
   vi.mocked(invoke).mockImplementation((command, args) => {
     if (command === 'scan_inventory') return Promise.resolve({ apps, source_errors: [] });
     if (command === 'describe_app') return Promise.resolve('Package description');
+    if (command === 'list_configs' || command === 'list_snapshots') return Promise.resolve([]);
     if ((args as { appId: string }).appId === 'pacman:git') return new Promise(resolve => { finishGit = resolve; });
     return Promise.resolve([{ app_id: apps[1].id, kind: firefoxHistory++ === 0 ? 'first_seen' : 'version_changed', detected_at: '2026-12-10T12:00:00Z', installed_version: '158', previous_version: '157', commit: 'b'.repeat(64), previous_commit: 'a'.repeat(64) }]);
   });

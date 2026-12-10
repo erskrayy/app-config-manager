@@ -20,6 +20,10 @@ tokio = { version = "1", features = ["process", "time", "io-util", "rt-multi-thr
 ts-rs = "12"
 tauri = { version = "2", optional = true , features = [] }
 rusqlite = { version = "0.37", features = ["bundled"] }
+sha2 = "0.10"
+similar = "2.7"
+tempfile = "3"
+libc = "0.2"
 
 [build-dependencies]
 tauri-build = { version = "2", optional = true , features = [] }
