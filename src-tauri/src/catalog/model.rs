@@ -1,7 +1,7 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-#[derive(Clone, Debug, Serialize, TS, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, TS, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
     Pacman,
@@ -9,7 +9,7 @@ pub enum Source {
     Manual,
 }
 
-#[derive(Clone, Debug, Serialize, TS, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, TS, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum VersionKind {
     Package,
@@ -18,20 +18,20 @@ pub enum VersionKind {
     Unknown,
 }
 
-#[derive(Clone, Debug, Serialize, TS, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, TS, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum PackageOrigin {
     Repository,
     Foreign,
 }
 
-#[derive(Clone, Debug, Serialize, TS, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, TS, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum ConfigSupport {
     None,
 }
 
-#[derive(Clone, Debug, Serialize, TS)]
+#[derive(Clone, Debug, Deserialize, Serialize, TS)]
 pub struct AppRecord {
     pub id: String,
     pub name: String,

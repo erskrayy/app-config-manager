@@ -1,5 +1,57 @@
 use super::model::*;
 
+pub async fn resolve_commits(
+    mut apps: Vec<AppRecord>,
+    options: &super::ScanOptions<'_>,
+) -> Result<Vec<AppRecord>, String> {
+    for app in &mut apps {
+        let scope = app.scope.as_deref().ok_or("Область установки неизвестна")?;
+        let installation = match scope {
+            "user" => "--user".to_owned(),
+            "system" => "--system".to_owned(),
+            other => format!("--installation={other}"),
+        };
+        let arch = format!(
+            "--arch={}",
+            app.arch.as_deref().ok_or("Архитектура неизвестна")?
+        );
+        let text = super::runner::run(
+            options.flatpak,
+            &[
+                "info",
+                "--show-commit",
+                &installation,
+                &arch,
+                "--",
+                app.application_id
+                    .as_deref()
+                    .ok_or("ID приложения неизвестен")?,
+                app.branch.as_deref().ok_or("Ветка неизвестна")?,
+            ],
+            options.timeout,
+            options.output_limit,
+        )
+        .await?;
+        let commit = text.trim();
+        if commit.len() != 64 || !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(format!("Не удалось прочитать полный commit {}", app.name));
+        }
+        let commit = commit.to_ascii_lowercase();
+        if !app
+            .commit
+            .as_ref()
+            .is_some_and(|listed| commit.starts_with(&listed.to_ascii_lowercase()))
+        {
+            return Err(format!(
+                "Ревизия {} изменилась во время сканирования. Повторите сканирование",
+                app.name
+            ));
+        }
+        app.commit = Some(commit);
+    }
+    Ok(apps)
+}
+
 pub fn parse_flatpak(input: &str) -> Result<Vec<AppRecord>, String> {
     input
         .lines()

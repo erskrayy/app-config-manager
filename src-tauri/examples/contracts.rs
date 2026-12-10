@@ -1,3 +1,4 @@
+use app_config_manager::catalog::history::HistoryEvent;
 use app_config_manager::catalog::model::*;
 use ts_rs::TS;
 
@@ -11,6 +12,7 @@ fn main() {
         AppRecord::decl(&config),
         SourceError::decl(&config),
         InventoryReport::decl(&config),
+        HistoryEvent::decl(&config),
     ];
     let output = format!(
         "// Generated from Rust models by npm run contracts. Do not edit.\n{}\n",

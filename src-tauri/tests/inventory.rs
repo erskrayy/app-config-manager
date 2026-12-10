@@ -52,6 +52,56 @@ async fn timed_out_source_keeps_other_sources_available() {
 }
 
 #[tokio::test]
+async fn flatpak_scan_resolves_full_commit_for_the_exact_installation() {
+    let flatpak = Fixture::new(
+        "#!/bin/sh\nif [ \"$1\" = list ]; then printf 'org.example.App\\tExample\\tstable\\t1\\tuser\\tabcdef\\tx86_64\\n'; elif [ \"$*\" = 'info --show-commit --user --arch=x86_64 -- org.example.App stable' ]; then printf 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789\\n'; else exit 1; fi\n",
+        "full-commit",
+    );
+    let report = scan_with(ScanOptions {
+        pacman: "/missing/pacman",
+        flatpak: flatpak.path(),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(
+        report.apps[0].commit.as_deref(),
+        Some("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")
+    );
+}
+
+#[tokio::test]
+async fn deployment_change_during_flatpak_scan_does_not_mix_versions_and_commits() {
+    let flatpak = Fixture::new(
+        "#!/bin/sh\nif [ \"$1\" = list ]; then printf 'org.example.App\\tExample\\tstable\\t1\\tuser\\taaaaaa\\tx86_64\\n'; else printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n'; fi\n",
+        "changed-deployment",
+    );
+    let report = scan_with(ScanOptions {
+        pacman: "/missing/pacman",
+        flatpak: flatpak.path(),
+        ..Default::default()
+    })
+    .await;
+    assert!(report.apps.is_empty());
+    assert!(report.source_errors.iter().any(|e| e.source == "flatpak"));
+}
+
+#[tokio::test]
+async fn unresolved_flatpak_commit_is_a_source_error_not_an_exact_revision() {
+    let flatpak = Fixture::new(
+        "#!/bin/sh\nif [ \"$1\" = list ]; then printf 'org.example.App\\tExample\\tstable\\t1\\tuser\\tabc123\\tx86_64\\n'; else printf 'abc123\\n'; fi\n",
+        "short-commit",
+    );
+    let report = scan_with(ScanOptions {
+        pacman: "/missing/pacman",
+        flatpak: flatpak.path(),
+        ..Default::default()
+    })
+    .await;
+    assert!(report.apps.is_empty());
+    assert!(report.source_errors.iter().any(|e| e.source == "flatpak"));
+}
+
+#[tokio::test]
 async fn missing_sources_are_reported_separately() {
     let report = scan_with(ScanOptions {
         pacman: "/missing/pacman",

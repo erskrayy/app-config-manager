@@ -1,5 +1,8 @@
-use super::{model::Source, runner, scan_inventory};
-use std::time::Duration;
+use super::{
+    ScanOptions,
+    model::{AppRecord, Source},
+    runner,
+};
 
 pub fn pacman_description(text: &str) -> Option<String> {
     text.lines().find_map(|line| {
@@ -14,19 +17,20 @@ pub fn flatpak_description(text: &str) -> Option<String> {
     (!summary.trim().is_empty()).then(|| summary.trim().to_owned())
 }
 
-pub async fn describe_app(app_id: &str) -> Result<Option<String>, String> {
-    // Resolve an inventory ID. The UI never supplies commands or arbitrary argv.
-    let app = scan_inventory()
-        .await
-        .apps
-        .into_iter()
-        .find(|app| app.id == app_id)
-        .ok_or("Пакет больше не установлен")?;
-    let timeout = Duration::from_secs(5);
+pub async fn describe_record(
+    app: &AppRecord,
+    options: ScanOptions<'_>,
+) -> Result<Option<String>, String> {
+    let timeout = options.timeout;
     match app.source {
         Source::Pacman => {
-            let text =
-                runner::run("pacman", &["-Qi", "--", &app.name], timeout, 256 * 1024).await?;
+            let text = runner::run(
+                options.pacman,
+                &["-Qi", "--", &app.name],
+                timeout,
+                options.output_limit,
+            )
+            .await?;
             Ok(pacman_description(&text))
         }
         Source::Flatpak => {
@@ -46,10 +50,10 @@ pub async fn describe_app(app_id: &str) -> Result<Option<String>, String> {
                 .ok_or("ID приложения неизвестен")?;
             let branch = app.branch.as_deref().ok_or("Ветка неизвестна")?;
             let text = runner::run(
-                "flatpak",
+                options.flatpak,
                 &["info", &installation, &arch, "--", id, branch],
                 timeout,
-                256 * 1024,
+                options.output_limit,
             )
             .await?;
             Ok(flatpak_description(&text))

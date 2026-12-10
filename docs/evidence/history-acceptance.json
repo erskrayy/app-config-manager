@@ -1,0 +1,25 @@
+{
+  "database": "/home/erskrayy/.local/share/local.app-config-manager.desktop/history.sqlite3",
+  "initial": {
+    "apps": 1468,
+    "events": 1468,
+    "full_flatpak_commits": 21
+  },
+  "rescanned": {
+    "apps": 1468,
+    "events": 1468,
+    "full_flatpak_commits": 21
+  },
+  "restarted": {
+    "apps": 1468,
+    "events": 1468,
+    "full_flatpak_commits": 21
+  },
+  "history_visible": true,
+  "history_note_visible": true,
+  "window_size": [
+    1280,
+    840
+  ],
+  "screenshot_captured": true
+}

@@ -1,5 +1,6 @@
 pub mod description;
 pub mod flatpak;
+pub mod history;
 pub mod model;
 pub mod pacman;
 pub mod runner;
@@ -74,7 +75,18 @@ pub async fn scan_with(options: ScanOptions<'_>) -> InventoryReport {
             message,
         }),
     }
-    match flatpaks.and_then(|text| parse_flatpak(&text)) {
+    let flatpaks = match flatpaks.and_then(|text| parse_flatpak(&text)) {
+        Ok(apps) => {
+            match tokio::time::timeout(options.timeout, flatpak::resolve_commits(apps, &options))
+                .await
+            {
+                Ok(result) => result,
+                Err(_) => Err("Таймаут чтения ревизий Flatpak".into()),
+            }
+        }
+        Err(error) => Err(error),
+    };
+    match flatpaks {
         Ok(apps) => report.apps.extend(apps),
         Err(message) => report.source_errors.push(SourceError {
             source: "flatpak".into(),

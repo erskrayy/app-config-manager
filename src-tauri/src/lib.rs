@@ -1,13 +1,27 @@
 pub mod catalog;
+pub mod storage;
 
 #[cfg(feature = "desktop")]
 mod commands;
 
 #[cfg(feature = "desktop")]
 pub fn run() {
+    use tauri::Manager;
     tauri::Builder::default()
+        .setup(|app| {
+            let directory = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&directory)?;
+            let store = storage::Store::open(directory.join("history.sqlite3"))
+                .map_err(std::io::Error::other)?;
+            app.manage(commands::AppState {
+                store: std::sync::Arc::new(std::sync::Mutex::new(store)),
+                scan_lock: tokio::sync::Mutex::new(()),
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::scan_inventory,
+            commands::list_app_history,
             commands::describe_app
         ])
         .run(tauri::generate_context!())

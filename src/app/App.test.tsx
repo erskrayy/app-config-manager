@@ -12,7 +12,7 @@ const apps = [
 ];
 
 test('search filters real inventory while source errors stay visible', async () => {
-  vi.mocked(invoke).mockImplementation(async command => command === 'describe_app' ? 'Distributed version control system' : { apps, source_errors: [{ source: 'flatpak:user', message: 'Источник недоступен' }] });
+  vi.mocked(invoke).mockImplementation(async command => command === 'list_app_history' ? [] : command === 'describe_app' ? 'Distributed version control system' : { apps, source_errors: [{ source: 'flatpak:user', message: 'Источник недоступен' }] });
   render(<App />);
   expect(await screen.findByRole('button', { name: /Firefox/ })).toBeInTheDocument();
   await userEvent.type(screen.getByRole('searchbox'), 'gIT');
@@ -31,6 +31,7 @@ test('rescan failure retains the previously displayed inventory', async () => {
   let scans = 0;
   vi.mocked(invoke).mockImplementation(async command => {
     if (command === 'describe_app') return null;
+    if (command === 'list_app_history') return [];
     if (scans++ === 0) return { apps, source_errors: [] };
     throw 'IPC unavailable';
   });
@@ -45,6 +46,7 @@ test('an old description response cannot overwrite the selected package', async 
   let finishGit!: (value: string) => void;
   vi.mocked(invoke).mockImplementation((command, args) => {
     if (command === 'scan_inventory') return Promise.resolve({ apps, source_errors: [] });
+    if (command === 'list_app_history') return Promise.resolve([]);
     if ((args as { appId: string }).appId === 'pacman:git') return new Promise<string>(resolve => { finishGit = resolve; });
     return Promise.resolve('Web browser');
   });
@@ -54,4 +56,41 @@ test('an old description response cannot overwrite the selected package', async 
   finishGit('Version control');
   expect(screen.queryByText('Version control')).not.toBeInTheDocument();
   expect(screen.getByText('Web browser')).toBeInTheDocument();
+});
+
+test('selected package shows observed version history and retains its description', async () => {
+  vi.mocked(invoke).mockImplementation(async command => {
+    if (command === 'scan_inventory') return { apps, source_errors: [] };
+    if (command === 'describe_app') return 'Distributed version control system';
+    return [
+      { app_id: 'pacman:git', kind: 'version_changed', detected_at: '2026-12-10T12:00:00.000Z', installed_version: '2.50-1', previous_version: '2.49-1', commit: null, previous_commit: null },
+      { app_id: 'pacman:git', kind: 'first_seen', detected_at: '2026-12-09T12:00:00.000Z', installed_version: '2.49-1', previous_version: null, commit: null, previous_commit: null },
+    ];
+  });
+  render(<App />);
+  const history = await screen.findByRole('region', { name: 'История версий' });
+  expect(await within(history).findByText('Изменение версии')).toBeInTheDocument();
+  expect(within(history).getByText('Первое обнаружение')).toBeInTheDocument();
+  expect(within(history).getAllByText('2.49-1').length).toBeGreaterThan(0);
+  expect(within(history).getByText('2.50-1')).toBeInTheDocument();
+  expect(await screen.findByText('Distributed version control system')).toBeInTheDocument();
+});
+
+test('history refreshes after scan and ignores a response for an old selection', async () => {
+  let finishGit!: (value: unknown) => void;
+  let firefoxHistory = 0;
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === 'scan_inventory') return Promise.resolve({ apps, source_errors: [] });
+    if (command === 'describe_app') return Promise.resolve('Package description');
+    if ((args as { appId: string }).appId === 'pacman:git') return new Promise(resolve => { finishGit = resolve; });
+    return Promise.resolve([{ app_id: apps[1].id, kind: firefoxHistory++ === 0 ? 'first_seen' : 'version_changed', detected_at: '2026-12-10T12:00:00Z', installed_version: '158', previous_version: '157', commit: 'b'.repeat(64), previous_commit: 'a'.repeat(64) }]);
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole('button', { name: /Firefox/ }));
+  expect(await screen.findByText('Первое обнаружение')).toBeInTheDocument();
+  finishGit([{ app_id: 'pacman:git', kind: 'removed', detected_at: '2026-12-10T12:00:00Z', installed_version: null, previous_version: '2', commit: null, previous_commit: null }]);
+  expect(screen.queryByText('Больше не обнаружен')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /Сканировать/ }));
+  expect(await screen.findByText('Изменение версии')).toBeInTheDocument();
+  expect(screen.getByText('bbbbbbbbbbbb')).toBeInTheDocument();
 });

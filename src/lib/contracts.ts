@@ -6,3 +6,4 @@ export type ConfigSupport = "none";
 export type AppRecord = { id: string, name: string, source: Source, installed_version: string | null, version_kind: VersionKind, package_origin: PackageOrigin | null, config_support: ConfigSupport, application_id: string | null, scope: string | null, branch: string | null, arch: string | null, commit: string | null, };
 export type SourceError = { source: string, message: string, };
 export type InventoryReport = { apps: Array<AppRecord>, source_errors: Array<SourceError>, };
+export type HistoryEvent = { app_id: string, kind: string, detected_at: string, installed_version: string | null, previous_version: string | null, commit: string | null, previous_commit: string | null, };
