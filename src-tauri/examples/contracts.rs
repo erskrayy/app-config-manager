@@ -1,0 +1,26 @@
+use app_config_manager::catalog::model::*;
+use ts_rs::TS;
+
+fn main() {
+    let config = ts_rs::Config::default();
+    let types = [
+        Source::decl(&config),
+        VersionKind::decl(&config),
+        PackageOrigin::decl(&config),
+        ConfigSupport::decl(&config),
+        AppRecord::decl(&config),
+        SourceError::decl(&config),
+        InventoryReport::decl(&config),
+    ];
+    let output = format!(
+        "// Generated from Rust models by npm run contracts. Do not edit.\n{}\n",
+        types
+            .iter()
+            .map(|s| format!("export {s}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/lib/contracts.ts");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, output).unwrap();
+}

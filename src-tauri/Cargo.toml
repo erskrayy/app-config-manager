@@ -1,0 +1,28 @@
+[package]
+name = "app-config-manager"
+version = "0.1.0"
+edition = "2024"
+description = "Local application inventory and configuration manager"
+
+[lib]
+name = "app_config_manager"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri", "dep:tauri-build"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["process", "time", "io-util", "rt-multi-thread", "macros"] }
+ts-rs = "12"
+tauri = { version = "2", optional = true , features = [] }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true , features = [] }
+
+[[bin]]
+name = "app-config-manager"
+required-features = ["desktop"]

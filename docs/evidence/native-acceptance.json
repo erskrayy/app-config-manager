@@ -1,0 +1,32 @@
+{
+  "pid": 60222,
+  "geometry": [
+    1280,
+    840
+  ],
+  "mapped": true,
+  "flatpak_rows": 21,
+  "selected": "Firefox",
+  "details": [
+    "Firefox",
+    "org.mozilla.firefox",
+    "158.0",
+    "158.0",
+    "Источник установки",
+    "Flatpak",
+    "Область установки",
+    "system",
+    "Ветка",
+    "stable",
+    "Архитектура",
+    "x86_64",
+    "Commit",
+    "9c1e95bd09db",
+    "Доступная версия",
+    "Не проверяется",
+    "Настройки",
+    "Адаптер не подключён",
+    "Это установленная версия. Проверка обновлений и редактирование настроек появятся в следующих этапах."
+  ],
+  "checks": "native accessibility tree + compositor geometry + cropped screenshot"
+}
