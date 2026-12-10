@@ -13,6 +13,7 @@ test('explicit file registration and snapshot creation lead to a current-file di
   const configs: typeof config[] = [];
   const snapshots: typeof snapshot[] = [];
   vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'recover_transactions') return { recovered: 0, conflicts: [] };
     const input = args as Record<string, unknown>;
     if (command === 'list_configs') return [...configs];
     if (command === 'list_snapshots') return [...snapshots];
@@ -39,6 +40,7 @@ test('explicit file registration and snapshot creation lead to a current-file di
 
 test('registration errors retain the chosen path and do not add a file', async () => {
   vi.mocked(invoke).mockImplementation(async command => {
+    if (command === 'recover_transactions') return { recovered: 0, conflicts: [] };
     if (command === 'register_config') throw 'Симлинк. Укажите путь к самому файлу';
     return [];
   });
@@ -55,6 +57,7 @@ test('registration errors retain the chosen path and do not add a file', async (
 test('a snapshot response from the previous package does not appear after selection changes', async () => {
   let finish: (value: unknown) => void = () => {};
   vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === 'recover_transactions') return Promise.resolve({ recovered: 0, conflicts: [] });
     if (command === 'list_configs') return Promise.resolve([config]);
     if (command === 'list_snapshots') return (args as { appId: string }).appId === 'pacman:git' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve([]);
     return Promise.reject('Unexpected command');
@@ -72,12 +75,13 @@ test('registered config can be edited, previewed and applied after explicit conf
     files: [{ path: '/test/settings.json', old_hash: 'a'.repeat(64), old_mode: 420, new_hash: 'b'.repeat(64), new_mode: 420, diff: '-{"enabled":false}\n+{"enabled":true}\n', binary: false }],
   };
   vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'recover_transactions') return { recovered: 0, conflicts: [] };
     const input = args as Record<string, unknown>;
     if (command === 'list_configs') return [config];
     if (command === 'list_snapshots') return [];
     if (command === 'read_config') return { id: 1, path: config.path, contents: '{"enabled":false}\n', mode: 420, hash: 'a'.repeat(64) };
     if (command === 'prepare_changes') {
-      expect(input.edits).toEqual([{ config_id: 1, contents: '{"enabled":true}\n' }]);
+      expect(input.edits).toEqual([{ config_id: 1, contents: '{"enabled":true}\n', expected_hash: 'a'.repeat(64), expected_mode: 420 }]);
       return preview;
     }
     if (command === 'apply_changes') {
@@ -100,6 +104,7 @@ test('registered config can be edited, previewed and applied after explicit conf
 
 test('editor keeps its content when preview is rejected', async () => {
   vi.mocked(invoke).mockImplementation(async command => {
+    if (command === 'recover_transactions') return { recovered: 0, conflicts: [] };
     if (command === 'list_configs') return [config];
     if (command === 'list_snapshots') return [];
     if (command === 'read_config') return { id: 1, path: config.path, contents: '{}\n', mode: 420, hash: 'a'.repeat(64) };
@@ -113,4 +118,41 @@ test('editor keeps its content when preview is rejected', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Проверить изменения' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Неверный JSON');
   expect(editor).toHaveValue('{broken');
+});
+
+test('an unavailable diff cannot be confirmed and apply errors stay inside the dialog', async () => {
+  let available = false;
+  vi.mocked(invoke).mockImplementation(async command => {
+    if (command === 'recover_transactions') return { recovered: 0, conflicts: [] };
+    if (command === 'list_configs') return [config];
+    if (command === 'list_snapshots') return [];
+    if (command === 'read_config') return { id: 1, path: config.path, contents: '{}\n', mode: 420, hash: 'a'.repeat(64) };
+    if (command === 'prepare_changes') return { id: 'tx', files: [{ path: config.path, diff: available ? '-{}\n+{"a":1}' : null, binary: false, old_mode: 420, new_mode: 420 }] };
+    if (command === 'apply_changes') throw 'Файл изменён вне менеджера';
+    throw `Unexpected command ${command}`;
+  });
+  render(<ConfigSnapshots appId="pacman:git" />);
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Содержимое конфига' }), { target: { value: '{"a":1}' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Проверить изменения' }));
+  let dialog = await screen.findByRole('dialog', { name: 'Проверка изменений' });
+  expect(within(dialog).getByRole('button', { name: 'Применить' })).toBeDisabled();
+  expect(within(dialog).getByText(/Просмотр изменений недоступен/)).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+  available = true;
+  await userEvent.click(screen.getByRole('button', { name: 'Проверить изменения' }));
+  dialog = await screen.findByRole('dialog', { name: 'Проверка изменений' });
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Применить' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Файл изменён вне менеджера');
+});
+
+test('recovery conflicts are shown when configs are opened', async () => {
+  vi.mocked(invoke).mockImplementation(async command => {
+    if (command === 'list_configs') return [config];
+    if (command === 'list_snapshots') return [];
+    if (command === 'recover_transactions') return { recovered: 0, conflicts: ['Требуется восстановление: /test/Mon.qml'] };
+    if (command === 'read_config') return { id: 1, path: config.path, contents: '{}\n', mode: 420, hash: 'a'.repeat(64) };
+    throw `Unexpected command ${command}`;
+  });
+  render(<ConfigSnapshots appId="pacman:git" />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Требуется восстановление: /test/Mon.qml');
 });

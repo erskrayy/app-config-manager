@@ -32,6 +32,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 pub struct FileEdit {
     pub(crate) path: PathBuf,
     pub(crate) contents: Vec<u8>,
+    expected: Option<FileState>,
 }
 
 impl FileEdit {
@@ -39,7 +40,16 @@ impl FileEdit {
         Self {
             path: path.as_ref().to_path_buf(),
             contents: contents.as_ref().to_vec(),
+            expected: None,
         }
+    }
+
+    pub fn with_expected_state(mut self, hash: String, mode: u32) -> Self {
+        self.expected = Some(FileState {
+            hash: Some(hash),
+            mode: Some(mode),
+        });
+        self
     }
 }
 
@@ -56,6 +66,8 @@ pub struct ConfigContent {
 pub struct ConfigEdit {
     pub config_id: i32,
     pub contents: String,
+    pub expected_hash: String,
+    pub expected_mode: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -441,6 +453,15 @@ impl Store {
             }
             validate_contents(&path, &edit.contents)?;
             let (mut old, old_bytes) = read_state(&path)?;
+            if let Some(expected) = &edit.expected {
+                if !same_state(&old, &expected.hash, &expected.mode) {
+                    return Err(format!(
+                        "Файл изменён вне менеджера: {}. Откройте его заново",
+                        path.display()
+                    )
+                    .into());
+                }
+            }
             if let Some(bytes) = old_bytes.as_deref() {
                 // Keep the pre-edit bytes in the object store before the journal is durable.
                 old.hash = Some(objects.put(bytes)?);
@@ -502,7 +523,7 @@ impl Store {
     }
 
     pub fn apply_changes(&mut self, objects: &ObjectStore, id: &str) -> Result<ApplyResult> {
-        self.apply_changes_inner(objects, id, None, None)
+        self.apply_changes_inner(objects, id, None, None, false)
     }
 
     pub fn apply_changes_with_failure_after_for_test(
@@ -511,7 +532,7 @@ impl Store {
         id: &str,
         successful_replacements: usize,
     ) -> Result<ApplyResult> {
-        self.apply_changes_inner(objects, id, Some(successful_replacements), None)
+        self.apply_changes_inner(objects, id, Some(successful_replacements), None, false)
     }
 
     #[doc(hidden)]
@@ -527,7 +548,19 @@ impl Store {
             id,
             Some(successful_replacements),
             Some(conflict_path),
+            false,
         )
+    }
+
+    #[cfg(all(feature = "transaction-crash-test", debug_assertions))]
+    #[doc(hidden)]
+    pub fn apply_changes_and_crash_after_for_test(
+        &mut self,
+        objects: &ObjectStore,
+        id: &str,
+        successful_replacements: usize,
+    ) -> Result<ApplyResult> {
+        self.apply_changes_inner(objects, id, Some(successful_replacements), None, true)
     }
 
     fn apply_changes_inner(
@@ -536,7 +569,10 @@ impl Store {
         id: &str,
         fail_after: Option<usize>,
         conflict_path: Option<&Path>,
+        crash_after: bool,
     ) -> Result<ApplyResult> {
+        #[cfg(not(all(feature = "transaction-crash-test", debug_assertions)))]
+        let _ = crash_after;
         let _lock = self.transaction_lock()?;
         let status: String = self.connection.query_row(
             "SELECT status FROM config_transactions WHERE id=?1",
@@ -568,6 +604,10 @@ impl Store {
         let result: Result<()> = (|| {
             for (index, file) in files.iter().enumerate() {
                 if fail_after.is_some_and(|limit| index >= limit) {
+                    #[cfg(all(feature = "transaction-crash-test", debug_assertions))]
+                    if crash_after {
+                        std::process::exit(86);
+                    }
                     if let Some(path) = conflict_path {
                         fs::write(path, "second=external\n")?;
                     }

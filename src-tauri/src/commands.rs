@@ -95,10 +95,10 @@ pub async fn prepare_changes(
             .into_iter()
             .map(|edit| {
                 let path = store.config_path(edit.config_id)?;
-                Ok(crate::configs::transaction::FileEdit::new(
-                    path,
-                    edit.contents,
-                ))
+                Ok(
+                    crate::configs::transaction::FileEdit::new(path, edit.contents)
+                        .with_expected_state(edit.expected_hash, edit.expected_mode),
+                )
             })
             .collect::<crate::snapshots::Result<Vec<_>>>()?;
         store.prepare_changes(&objects, file_edits)

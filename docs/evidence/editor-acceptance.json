@@ -1,0 +1,9 @@
+{
+  "fixture_only": true,
+  "fixture_path": "/tmp/opencode/editor-fixture-1796919141985962030/settings.json",
+  "exact_diff": "--- current\n+++ edited\n@@ -1 +1 @@\n-{\"enabled\":false}\n+{\"enabled\":true}\n\n",
+  "preserved_mode": "0640",
+  "preview_did_not_write": true,
+  "applied": true,
+  "persisted_after_restart": true
+}

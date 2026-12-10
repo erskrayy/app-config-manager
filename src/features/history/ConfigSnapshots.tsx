@@ -1,23 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import type { ChangePreview, ConfigContent, ConfigEdit, ConfigRecord, FileDiff, SnapshotRecord } from '../../lib/contracts';
+import type { ChangePreview, ConfigContent, ConfigEdit, ConfigRecord, FileDiff, RecoveryReport, SnapshotRecord } from '../../lib/contracts';
 
 const statuses: Record<string, string> = { unchanged: 'Без изменений', modified: 'Изменён', added: 'Добавлен', removed: 'Удалён', permissions: 'Изменены права', symlink: 'Симлинк', unreadable: 'Не прочитан' };
 const mode = (value: number | null) => value === null ? 'нет' : value.toString(8).padStart(3, '0');
 type Comparison = { snapshot: SnapshotRecord; files: FileDiff[] | null; error?: string };
 
-function ChangePreviewDialog({ preview, close, apply }: { preview: ChangePreview; close: () => void; apply: () => void }) {
+function ChangePreviewDialog({ preview, close, apply, busy, error }: { preview: ChangePreview; close: () => void; apply: () => void; busy: boolean; error: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} className="snapshot-dialog" aria-label="Проверка изменений" onCancel={event => { event.preventDefault(); close(); }}>
-    <header><div><h2>Проверка изменений</h2><p>{preview.files.length} файл перед применением</p></div><button onClick={close} aria-label="Закрыть проверку">Закрыть</button></header>
+  const unavailable = preview.files.some(file => file.diff === null || file.binary);
+  return <dialog ref={dialog} className="snapshot-dialog" aria-label="Проверка изменений" onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
+    <header><div><h2>Проверка изменений</h2><p>{preview.files.length} файл перед применением</p></div><button onClick={close} disabled={busy} aria-label="Закрыть проверку">Закрыть</button></header>
     <div className="comparison-body">
+      {error && <p role="alert">{error}</p>}
+      {unavailable && <p>Просмотр изменений недоступен для большого или двоичного файла. Применение заблокировано.</p>}
       {preview.files.map(file => <section className="file-comparison" key={file.path}>
         <div className="file-comparison-heading"><code>{file.path}</code><span>Будет изменён</span></div>
         {file.diff && <pre aria-label={`Изменения ${file.path}`}>{file.diff.split('\n').map((line, i) => <span key={i} className={line.startsWith('+') ? 'diff-add' : line.startsWith('-') ? 'diff-remove' : line.startsWith('@@') ? 'diff-hunk' : ''}>{line}{'\n'}</span>)}</pre>}
         {file.binary && <p className="history-note">Двоичный файл</p>}
       </section>)}
-      <div className="preview-actions"><button onClick={close}>Отмена</button><button onClick={apply}>Применить</button></div>
+      <div className="preview-actions"><button onClick={close} disabled={busy}>Отмена</button><button onClick={apply} disabled={busy || unavailable}>Применить</button></div>
     </div>
   </dialog>;
 }
@@ -52,6 +55,7 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
   const [preview, setPreview] = useState<ChangePreview | null>(null);
   const [editorBusy, setEditorBusy] = useState(false);
   const [applied, setApplied] = useState('');
+  const [recoveryErrors, setRecoveryErrors] = useState<string[]>([]);
   const scope = useRef(0);
   const comparisonRequest = useRef(0);
 
@@ -63,11 +67,16 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
     if (scope.current === epoch) {
       setData({ configs, snapshots });
       setEditorConfigId(currentId => currentId && configs.some(config => config.id === currentId) ? currentId : configs[0]?.id || null);
+      if (configs.length > 0) {
+        void invoke<RecoveryReport>('recover_transactions', {}).then(report => {
+          if (scope.current === epoch) setRecoveryErrors(report?.conflicts ?? []);
+        }, err => { if (scope.current === epoch) setRecoveryErrors([String(err)]); });
+      }
     }
   }
   useEffect(() => {
     const epoch = ++scope.current;
-    setData(null); setError(''); setPath(''); setLabel(''); setBusy(false); setComparison(null); setEditor(null); setEditorText(''); setEditorConfigId(null); setPreview(null); setApplied('');
+    setData(null); setError(''); setPath(''); setLabel(''); setBusy(false); setEditorBusy(false); setRecoveryErrors([]); setComparison(null); setEditor(null); setEditorText(''); setEditorConfigId(null); setPreview(null); setApplied('');
     void load(epoch).catch(err => { if (scope.current === epoch) setError(String(err)); });
     return () => { ++scope.current; ++comparisonRequest.current; };
   }, [appId]);
@@ -111,7 +120,7 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
     const epoch = scope.current;
     setEditorBusy(true); setError(''); setApplied('');
     try {
-      const edits: ConfigEdit[] = [{ config_id: editor.id, contents: editorText }];
+      const edits: ConfigEdit[] = [{ config_id: editor.id, contents: editorText, expected_hash: editor.hash, expected_mode: editor.mode }];
       const next = await invoke<ChangePreview>('prepare_changes', { edits });
       if (scope.current === epoch) setPreview(next);
     } catch (err) { if (scope.current === epoch) setError(String(err)); }
@@ -119,7 +128,7 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
   }
 
   async function apply() {
-    if (!preview) return;
+    if (!preview || editorBusy || preview.files.some(file => file.diff === null || file.binary)) return;
     const epoch = scope.current;
     setEditorBusy(true); setError('');
     try {
@@ -136,12 +145,13 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
 
   return <section className="config-snapshots" aria-label="Файлы и снимки">
     <h3>Файлы и снимки</h3>
-    {error && <p className="snapshot-error" role="alert">{error}</p>}
+    {error && !preview && <p className="snapshot-error" role="alert">{error}</p>}
+    {recoveryErrors.map(message => <p role="alert" key={message}>{message}</p>)}
     <form onSubmit={event => { event.preventDefault(); void mutate('register_config'); }}>
       <input aria-label="Путь к конфигу" placeholder="Абсолютный путь к файлу" value={path} onChange={event => setPath(event.target.value)} disabled={busy || !data} />
       <button disabled={busy || !data || !path.trim()}>Добавить файл</button>
     </form>
-    {data?.configs.length ? <ul className="config-paths">{data.configs.map(config => <li key={config.id}><button className={editorConfigId === config.id ? 'active' : ''} onClick={() => setEditorConfigId(config.id)}><code title={config.path}>{config.path}</code></button></li>)}</ul> : <p className="history-note">Добавьте файлы для снимков</p>}
+    {data?.configs.length ? <ul className="config-paths">{data.configs.map(config => <li key={config.id}><button disabled={editorBusy || preview !== null} className={editorConfigId === config.id ? 'active' : ''} onClick={() => { setError(''); setEditorConfigId(config.id); }}><code title={config.path}>{config.path}</code></button></li>)}</ul> : <p className="history-note">Добавьте файлы для снимков</p>}
     {editor && <section className="config-editor" aria-label="Редактор конфига">
       <label htmlFor="config-content">{editor.path}</label>
       <textarea id="config-content" aria-label="Содержимое конфига" value={editorText} onChange={event => { setEditorText(event.target.value); setApplied(''); }} disabled={editorBusy} spellCheck={false} />
@@ -155,6 +165,6 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
     {data && data.snapshots.length === 0 && <p className="history-note">Снимков пока нет</p>}
     {!data && !error && <p className="history-note">Загрузка…</p>}
     {comparison && <SnapshotComparison comparison={comparison} close={() => { ++comparisonRequest.current; setComparison(null); }} />}
-    {preview && <ChangePreviewDialog preview={preview} close={() => setPreview(null)} apply={() => void apply()} />}
+    {preview && <ChangePreviewDialog preview={preview} busy={editorBusy} error={error} close={() => setPreview(null)} apply={() => void apply()} />}
   </section>;
 }

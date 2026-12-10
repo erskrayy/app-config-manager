@@ -55,6 +55,85 @@ impl Drop for Fixture {
 
 const APP: &str = "pacman:test-app";
 
+#[cfg(all(feature = "transaction-crash-test", debug_assertions))]
+#[test]
+fn crash_helper() {
+    let (Some(root), Some(id)) = (
+        std::env::var_os("APP_CONFIG_CRASH_ROOT"),
+        std::env::var_os("APP_CONFIG_CRASH_ID"),
+    ) else {
+        return;
+    };
+    let root = PathBuf::from(root);
+    let mut store = Store::open(root.join("history.sqlite3")).unwrap();
+    let objects = ObjectStore::open(root.join("objects")).unwrap();
+    let _ = store.apply_changes_and_crash_after_for_test(&objects, id.to_str().unwrap(), 1);
+}
+
+#[cfg(all(feature = "transaction-crash-test", debug_assertions))]
+#[test]
+fn child_process_crash_is_recovered_on_next_open() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let objects = fixture.objects();
+    let first = fixture.file("a.conf", "first=old\n");
+    let second = fixture.file("b.conf", "second=old\n");
+    store.register_config(APP, &first).unwrap();
+    store.register_config(APP, &second).unwrap();
+    let preview = store
+        .prepare_changes(
+            &objects,
+            vec![
+                FileEdit::new(&first, "first=new\n"),
+                FileEdit::new(&second, "second=new\n"),
+            ],
+        )
+        .unwrap();
+    drop(store);
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "crash_helper", "--nocapture"])
+        .env("APP_CONFIG_CRASH_ROOT", &fixture.root)
+        .env("APP_CONFIG_CRASH_ID", &preview.id)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(86));
+    assert_eq!(fs::read_to_string(&first).unwrap(), "first=new\n");
+    let mut reopened = Store::open(fixture.root.join("history.sqlite3")).unwrap();
+    let report = reopened.recover_transactions(&objects).unwrap();
+    assert_eq!(report.recovered, 1);
+    assert!(report.conflicts.is_empty());
+    assert_eq!(fs::read_to_string(first).unwrap(), "first=old\n");
+    assert_eq!(fs::read_to_string(second).unwrap(), "second=old\n");
+}
+
+#[test]
+fn editor_baseline_rejects_external_contents_and_permissions_before_preview() {
+    for change_mode in [false, true] {
+        let fixture = Fixture::new();
+        let mut store = fixture.store();
+        let objects = fixture.objects();
+        let path = fixture.file("settings.json", "{}\n");
+        let id = store.register_config(APP, &path).unwrap();
+        let baseline = store.read_config(id).unwrap();
+        if change_mode {
+            fs::set_permissions(&path, fs::Permissions::from_mode(baseline.mode ^ 0o040)).unwrap();
+        } else {
+            fs::write(&path, "{\"external\":true}\n").unwrap();
+        }
+        let edit = FileEdit::new(&path, "{\"edited\":true}\n")
+            .with_expected_state(baseline.hash, baseline.mode);
+        let error = store.prepare_changes(&objects, vec![edit]).unwrap_err();
+        assert!(error.to_string().contains("изменён"));
+        let connection = rusqlite::Connection::open(fixture.root.join("history.sqlite3")).unwrap();
+        let count: i64 = connection
+            .query_row("SELECT count(*) FROM config_transactions", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+}
+
 #[test]
 fn external_change_between_preview_and_apply_is_rejected() {
     let fixture = Fixture::new();
