@@ -136,6 +136,48 @@ fn invalid_json_is_rejected_before_preview_is_created() {
 }
 
 #[test]
+fn generic_conf_text_is_not_assumed_to_be_ini() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let objects = fixture.objects();
+    let path = fixture.file("settings.conf", "#!/bin/sh\necho enabled\n");
+    store.register_config(APP, &path).unwrap();
+
+    let preview = store
+        .prepare_changes(
+            &objects,
+            vec![FileEdit::new(&path, "#!/bin/sh\necho changed\n")],
+        )
+        .unwrap();
+
+    assert_eq!(preview.files.len(), 1);
+}
+
+#[test]
+fn recreated_registered_file_uses_private_default_permissions() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let objects = fixture.objects();
+    let path = fixture.file("credentials.json", "{\"token\":\"old\"}\n");
+    store.register_config(APP, &path).unwrap();
+    fs::remove_file(&path).unwrap();
+
+    let preview = store
+        .prepare_changes(
+            &objects,
+            vec![FileEdit::new(&path, "{\"token\":\"new\"}\n")],
+        )
+        .unwrap();
+
+    assert_eq!(preview.files[0].new_mode, 0o600);
+    store.apply_changes(&objects, &preview.id).unwrap();
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
 fn second_file_failure_rolls_back_the_first_file() {
     let fixture = Fixture::new();
     let mut store = fixture.store();

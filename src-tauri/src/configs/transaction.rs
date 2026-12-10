@@ -121,7 +121,7 @@ fn validate_contents(path: &Path, contents: &[u8]) -> Result<()> {
             toml::from_str::<toml::Table>(text)
                 .map_err(|error| format!("Неверный TOML: {error}"))?;
         }
-        "ini" | "conf" => validate_ini(text)?,
+        "ini" => validate_ini(text)?,
         _ => {}
     }
     Ok(())
@@ -412,7 +412,7 @@ impl Store {
                 old.hash = Some(objects.put(bytes)?);
             }
             let new_hash = objects.put(&edit.contents)?;
-            let new_mode = old.mode.unwrap_or(0o644);
+            let new_mode = old.mode.unwrap_or(0o600);
             let (diff, binary) = format_diff(old_bytes.as_deref(), &edit.contents);
             files.push((path, old, new_hash, new_mode, diff, binary));
         }
