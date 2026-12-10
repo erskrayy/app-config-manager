@@ -15,13 +15,16 @@ pub fn run() {
             std::fs::create_dir_all(&directory)?;
             let store = storage::Store::open(directory.join("history.sqlite3"))
                 .map_err(std::io::Error::other)?;
+            let objects = snapshots::ObjectStore::open(directory.join("objects"))
+                .map_err(std::io::Error::other)?;
+            let mut store = store;
+            store
+                .recover_transactions(&objects)
+                .map_err(std::io::Error::other)?;
             app.manage(commands::AppState {
                 store: std::sync::Arc::new(std::sync::Mutex::new(store)),
                 scan_lock: tokio::sync::Mutex::new(()),
-                objects: std::sync::Arc::new(
-                    snapshots::ObjectStore::open(directory.join("objects"))
-                        .map_err(std::io::Error::other)?,
-                ),
+                objects: std::sync::Arc::new(objects),
             });
             Ok(())
         })
@@ -33,7 +36,11 @@ pub fn run() {
             commands::list_configs,
             commands::create_snapshot,
             commands::list_snapshots,
-            commands::diff_snapshot
+            commands::diff_snapshot,
+            commands::read_config,
+            commands::prepare_changes,
+            commands::apply_changes,
+            commands::recover_transactions
         ])
         .run(tauri::generate_context!())
         .expect("Не удалось запустить менеджер программ");

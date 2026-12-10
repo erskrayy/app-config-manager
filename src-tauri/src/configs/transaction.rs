@@ -19,6 +19,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use ts_rs::TS;
 
 const MAX_EDIT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_DIFF_BYTES: usize = 1024 * 1024;
@@ -39,19 +40,28 @@ impl FileEdit {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
-pub struct EditRequest {
+#[derive(Clone, Debug, Serialize, TS)]
+pub struct ConfigContent {
+    pub id: i32,
     pub path: String,
+    pub contents: String,
+    pub hash: String,
+    pub mode: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, TS)]
+pub struct ConfigEdit {
+    pub config_id: i32,
     pub contents: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct ChangePreview {
     pub id: String,
     pub files: Vec<PreviewFile>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct PreviewFile {
     pub path: String,
     pub old_hash: Option<String>,
@@ -62,13 +72,13 @@ pub struct PreviewFile {
     pub binary: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct ApplyResult {
     pub transaction_id: String,
     pub applied: usize,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 pub struct RecoveryReport {
     pub recovered: usize,
     pub conflicts: Vec<String>,
@@ -344,6 +354,42 @@ fn restore_file(objects: &ObjectStore, file: &JournalFile, expected: &FileState)
 }
 
 impl Store {
+    pub fn read_config(&self, config_id: i32) -> Result<ConfigContent> {
+        let path: String = self.connection.query_row(
+            "SELECT path FROM registered_configs WHERE id=?1",
+            [config_id],
+            |row| row.get(0),
+        )?;
+        let (state, bytes) = read_state(Path::new(&path))?;
+        let (hash, mode, bytes) = match (state, bytes) {
+            (
+                FileState {
+                    hash: Some(hash),
+                    mode: Some(mode),
+                },
+                Some(bytes),
+            ) => (hash, mode, bytes),
+            _ => return Err("Файл больше не доступен".into()),
+        };
+        let contents =
+            String::from_utf8(bytes).map_err(|_| "Двоичные файлы нельзя редактировать")?;
+        Ok(ConfigContent {
+            id: config_id,
+            path,
+            contents,
+            hash,
+            mode,
+        })
+    }
+
+    pub fn config_path(&self, config_id: i32) -> Result<PathBuf> {
+        Ok(PathBuf::from(self.connection.query_row(
+            "SELECT path FROM registered_configs WHERE id=?1",
+            [config_id],
+            |row| row.get::<_, String>(0),
+        )?))
+    }
+
     pub fn prepare_changes(
         &mut self,
         objects: &ObjectStore,

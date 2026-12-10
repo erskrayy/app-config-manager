@@ -1,5 +1,6 @@
 use crate::{
     catalog::{self, history::HistoryEvent, model::InventoryReport},
+    configs::transaction::{ApplyResult, ChangePreview, ConfigContent, ConfigEdit, RecoveryReport},
     snapshots::{ConfigRecord, FileDiff, ObjectStore, SnapshotRecord},
     storage::Store,
 };
@@ -73,6 +74,56 @@ pub async fn diff_snapshot(
         store.diff_snapshot(&objects, snapshot_id)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn read_config(
+    config_id: i32,
+    state: tauri::State<'_, AppState>,
+) -> Result<ConfigContent, String> {
+    snapshot_task(&state, move |store| store.read_config(config_id)).await
+}
+
+#[tauri::command]
+pub async fn prepare_changes(
+    edits: Vec<ConfigEdit>,
+    state: tauri::State<'_, AppState>,
+) -> Result<ChangePreview, String> {
+    let objects = state.objects.clone();
+    snapshot_task(&state, move |store| {
+        let file_edits = edits
+            .into_iter()
+            .map(|edit| {
+                let path = store.config_path(edit.config_id)?;
+                Ok(crate::configs::transaction::FileEdit::new(
+                    path,
+                    edit.contents,
+                ))
+            })
+            .collect::<crate::snapshots::Result<Vec<_>>>()?;
+        store.prepare_changes(&objects, file_edits)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apply_changes(
+    preview_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<ApplyResult, String> {
+    let objects = state.objects.clone();
+    snapshot_task(&state, move |store| {
+        store.apply_changes(&objects, &preview_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn recover_transactions(
+    state: tauri::State<'_, AppState>,
+) -> Result<RecoveryReport, String> {
+    let objects = state.objects.clone();
+    snapshot_task(&state, move |store| store.recover_transactions(&objects)).await
 }
 
 #[tauri::command]

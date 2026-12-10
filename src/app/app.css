@@ -109,7 +109,16 @@ h2 { margin: 0; font-size: 25px; line-height: 1.3; font-weight: 550; letter-spac
 .config-snapshots input:focus-visible { border-color: var(--accent); }
 .config-snapshots button, .snapshot-dialog button { border: 1px solid #444d78; border-radius: 4px; background: #252b48; padding: 7px 10px; color: #c3cdfa; font-size: 10px; }
 .config-paths, .snapshot-list { list-style: none; padding: 0; margin: 12px 0; }
-.config-paths li { padding: 6px 0; color: #aeb7cd; overflow-wrap: anywhere; font-size: 10px; line-height: 1.6; }
+.config-paths li { padding: 3px 0; color: #aeb7cd; overflow-wrap: anywhere; font-size: 10px; line-height: 1.6; }
+.config-paths button { width: 100%; padding: 4px 0; border: 0; background: transparent; color: #aeb7cd; text-align: left; }
+.config-paths button.active { color: #c3cdfa; }
+.config-editor { margin-top: 14px; }
+.config-editor label { display: block; margin-bottom: 7px; color: #aeb7cd; font: 10px ui-monospace, monospace; overflow-wrap: anywhere; }
+.config-editor textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid #393d51; border-radius: 4px; background: #14161d; color: #d8dfda; padding: 10px; font: 11px/1.6 ui-monospace, monospace; }
+.config-editor textarea:focus { outline: 1px solid var(--accent); }
+.editor-actions, .preview-actions { display: flex; align-items: center; gap: 9px; margin-top: 8px; }
+.editor-actions span { color: #9fc9ae; font-size: 10px; }
+.preview-actions { justify-content: flex-end; }
 .snapshot-list li { margin-top: 7px; }
 .snapshot-list button { width: 100%; display: flex; justify-content: space-between; gap: 10px; text-align: left; line-height: 1.5; }
 .snapshot-list time { color: var(--muted); white-space: nowrap; }

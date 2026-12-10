@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, expect, test, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
@@ -64,4 +64,53 @@ test('a snapshot response from the previous package does not appear after select
   finish([snapshot]);
   expect(await screen.findByText('Снимков пока нет')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Сравнить До правки' })).not.toBeInTheDocument();
+});
+
+test('registered config can be edited, previewed and applied after explicit confirmation', async () => {
+  const preview = {
+    id: 'tx-1',
+    files: [{ path: '/test/settings.json', old_hash: 'a'.repeat(64), old_mode: 420, new_hash: 'b'.repeat(64), new_mode: 420, diff: '-{"enabled":false}\n+{"enabled":true}\n', binary: false }],
+  };
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    const input = args as Record<string, unknown>;
+    if (command === 'list_configs') return [config];
+    if (command === 'list_snapshots') return [];
+    if (command === 'read_config') return { id: 1, path: config.path, contents: '{"enabled":false}\n', mode: 420, hash: 'a'.repeat(64) };
+    if (command === 'prepare_changes') {
+      expect(input.edits).toEqual([{ config_id: 1, contents: '{"enabled":true}\n' }]);
+      return preview;
+    }
+    if (command === 'apply_changes') {
+      expect(input.previewId).toBe('tx-1');
+      return { transaction_id: 'tx-1', applied: 1 };
+    }
+    throw `Unexpected command ${command}`;
+  });
+  render(<ConfigSnapshots appId="pacman:git" />);
+  expect(await screen.findByRole('textbox', { name: 'Содержимое конфига' })).toHaveValue('{"enabled":false}\n');
+  const editor = screen.getByRole('textbox', { name: 'Содержимое конфига' });
+  await userEvent.clear(editor);
+  fireEvent.change(editor, { target: { value: '{"enabled":true}\n' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Проверить изменения' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Проверка изменений' });
+  expect(within(dialog).getByText('+{"enabled":true}')).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Применить' }));
+  expect(await screen.findByText('Изменения применены')).toBeInTheDocument();
+});
+
+test('editor keeps its content when preview is rejected', async () => {
+  vi.mocked(invoke).mockImplementation(async command => {
+    if (command === 'list_configs') return [config];
+    if (command === 'list_snapshots') return [];
+    if (command === 'read_config') return { id: 1, path: config.path, contents: '{}\n', mode: 420, hash: 'a'.repeat(64) };
+    if (command === 'prepare_changes') throw 'Неверный JSON';
+    throw `Unexpected command ${command}`;
+  });
+  render(<ConfigSnapshots appId="pacman:git" />);
+  const editor = await screen.findByRole('textbox', { name: 'Содержимое конфига' });
+  await userEvent.clear(editor);
+  fireEvent.change(editor, { target: { value: '{broken' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Проверить изменения' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Неверный JSON');
+  expect(editor).toHaveValue('{broken');
 });
