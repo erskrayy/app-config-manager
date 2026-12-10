@@ -4,6 +4,7 @@ use app_config_manager::{
     snapshots::ObjectStore,
     storage::Store,
 };
+use std::os::unix::fs::PermissionsExt;
 use std::{fs, path::PathBuf};
 
 struct Fixture {
@@ -72,6 +73,50 @@ fn external_change_between_preview_and_apply_is_rejected() {
     assert_eq!(
         fs::read_to_string(path).unwrap(),
         "{\"enabled\":\"changed outside\"}\n"
+    );
+}
+
+#[test]
+fn mode_change_between_preview_and_apply_is_rejected() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let objects = fixture.objects();
+    let path = fixture.file("settings.conf", "enabled=false\n");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    store.register_config(APP, &path).unwrap();
+
+    let preview = store
+        .prepare_changes(&objects, vec![FileEdit::new(&path, "enabled=true\n")])
+        .unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+    let error = store.apply_changes(&objects, &preview.id).unwrap_err();
+    assert!(error.to_string().contains("изменён вне менеджера"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "enabled=false\n");
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
+fn atomic_apply_preserves_the_original_file_mode() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let objects = fixture.objects();
+    let path = fixture.file("settings.ini", "enabled=false\n");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    store.register_config(APP, &path).unwrap();
+
+    let preview = store
+        .prepare_changes(&objects, vec![FileEdit::new(&path, "enabled=true\n")])
+        .unwrap();
+    store.apply_changes(&objects, &preview.id).unwrap();
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "enabled=true\n");
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o640
     );
 }
 
