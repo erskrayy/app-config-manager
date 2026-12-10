@@ -24,6 +24,7 @@ sha2 = "0.10"
 similar = "2.7"
 tempfile = "3"
 libc = "0.2"
+toml = "1.2"
 
 [build-dependencies]
 tauri-build = { version = "2", optional = true , features = [] }

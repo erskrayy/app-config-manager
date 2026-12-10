@@ -18,7 +18,7 @@ impl Store {
         connection.pragma_update(None, "foreign_keys", true)?;
         let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version > 2 {
+        if version > 3 {
             return Err("База создана более новой версией приложения".into());
         }
         if version < 1 {
@@ -26,6 +26,9 @@ impl Store {
         }
         if version < 2 {
             tx.execute_batch(include_str!("002_snapshots.sql"))?;
+        }
+        if version < 3 {
+            tx.execute_batch(include_str!("003_transactions.sql"))?;
         }
         tx.commit()?;
         Ok(Self { connection })

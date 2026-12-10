@@ -86,7 +86,7 @@ impl ObjectStore {
     fn hash(bytes: &[u8]) -> String {
         format!("{:x}", Sha256::digest(bytes))
     }
-    fn put(&self, bytes: &[u8]) -> Result<String> {
+    pub(crate) fn put(&self, bytes: &[u8]) -> Result<String> {
         let hash = Self::hash(bytes);
         // Linux procfs resolves this retained fd, independent of later path replacements.
         let directory =

@@ -1,0 +1,153 @@
+use app_config_manager::{
+    catalog::{model::InventoryReport, pacman},
+    configs::transaction::{FileEdit, RecoveryReport},
+    snapshots::ObjectStore,
+    storage::Store,
+};
+use std::{fs, path::PathBuf};
+
+struct Fixture {
+    root: PathBuf,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "transactions-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        Self { root }
+    }
+
+    fn file(&self, name: &str, content: &str) -> PathBuf {
+        let path = self.root.join(name);
+        fs::write(&path, content).unwrap();
+        path
+    }
+
+    fn store(&self) -> Store {
+        let mut store = Store::open(self.root.join("history.sqlite3")).unwrap();
+        store
+            .reconcile_inventory(&InventoryReport {
+                apps: pacman::records(vec![("test-app".into(), "1".into())], None),
+                source_errors: vec![],
+            })
+            .unwrap();
+        store
+    }
+
+    fn objects(&self) -> ObjectStore {
+        ObjectStore::open(self.root.join("objects")).unwrap()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+const APP: &str = "pacman:test-app";
+
+#[test]
+fn external_change_between_preview_and_apply_is_rejected() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let objects = fixture.objects();
+    let path = fixture.file("settings.json", "{\"enabled\":false}\n");
+    store.register_config(APP, &path).unwrap();
+
+    let preview = store
+        .prepare_changes(&objects, vec![FileEdit::new(&path, "{\"enabled\":true}\n")])
+        .unwrap();
+    fs::write(&path, "{\"enabled\":\"changed outside\"}\n").unwrap();
+
+    let error = store.apply_changes(&objects, &preview.id).unwrap_err();
+    assert!(error.to_string().contains("изменён вне менеджера"));
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        "{\"enabled\":\"changed outside\"}\n"
+    );
+}
+
+#[test]
+fn invalid_json_is_rejected_before_preview_is_created() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let objects = fixture.objects();
+    let path = fixture.file("settings.json", "{}\n");
+    store.register_config(APP, &path).unwrap();
+
+    let error = store
+        .prepare_changes(&objects, vec![FileEdit::new(&path, "{broken\n")])
+        .unwrap_err();
+    assert!(error.to_string().contains("JSON"));
+    assert_eq!(fs::read_to_string(path).unwrap(), "{}\n");
+}
+
+#[test]
+fn second_file_failure_rolls_back_the_first_file() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let objects = fixture.objects();
+    let first = fixture.file("a.conf", "first=old\n");
+    let second = fixture.file("b.conf", "second=old\n");
+    store.register_config(APP, &first).unwrap();
+    store.register_config(APP, &second).unwrap();
+
+    let preview = store
+        .prepare_changes(
+            &objects,
+            vec![
+                FileEdit::new(&first, "first=new\n"),
+                FileEdit::new(&second, "second=new\n"),
+            ],
+        )
+        .unwrap();
+    let result = store.apply_changes_with_failure_after_for_test(&objects, &preview.id, 1);
+    assert!(result.is_err());
+    assert_eq!(fs::read_to_string(first).unwrap(), "first=old\n");
+    assert_eq!(fs::read_to_string(second).unwrap(), "second=old\n");
+}
+
+#[test]
+fn recovery_restores_files_after_interrupted_apply() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let objects = fixture.objects();
+    let path = fixture.file("settings.toml", "enabled = false\n");
+    store.register_config(APP, &path).unwrap();
+
+    let preview = store
+        .prepare_changes(&objects, vec![FileEdit::new(&path, "enabled = true\n")])
+        .unwrap();
+    drop(store);
+    let connection = rusqlite::Connection::open(fixture.root.join("history.sqlite3")).unwrap();
+    connection
+        .execute(
+            "UPDATE config_transactions SET status='applying' WHERE id=?1",
+            [&preview.id],
+        )
+        .unwrap();
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT status FROM config_transactions WHERE id=?1",
+                [&preview.id],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap(),
+        "applying"
+    );
+    fs::write(&path, "enabled = true\n").unwrap();
+
+    let mut reopened = Store::open(fixture.root.join("history.sqlite3")).unwrap();
+    let report: RecoveryReport = reopened.recover_transactions(&objects).unwrap();
+    assert_eq!(report.recovered, 1);
+    assert_eq!(fs::read_to_string(path).unwrap(), "enabled = false\n");
+}
