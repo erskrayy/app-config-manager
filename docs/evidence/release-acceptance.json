@@ -6,6 +6,31 @@
   "native_window_mapped": true,
   "window_search": "xdotool search --name Менеджер",
   "real_config_paths_written": false,
-  "notes": "Release binary launched with a temporary HOME and GDK_BACKEND=x11. The app created its local.app-config-manager.desktop data directory and mapped a window; the process was terminated after the check. Real DarkShadow, HDR and Mon.qml paths were not read or written.",
-  "packaging": "packaging/PKGBUILD and scripts/package-arch.sh added; desktop entry validated with desktop-file-validate."
+  "package": {
+    "path": "app-config-manager-0.1.0-1-x86_64.pkg.tar.zst",
+    "size_bytes": 3886788,
+    "pkgbuild": "packaging/PKGBUILD",
+    "builder": "scripts/package-arch.sh",
+    "desktop_entry_valid": true,
+    "contents": [
+      "usr/bin/app-config-manager",
+      "usr/share/applications/app-config-manager.desktop",
+      "usr/share/icons/hicolor/scalable/apps/app-config-manager.svg",
+      "usr/share/doc/app-config-manager/README.md"
+    ],
+    "depends": ["glibc", "gcc-libs", "gtk3", "webkit2gtk-4.1"]
+  },
+  "packaged_smoke": {
+    "extracted_to_temp": true,
+    "first_run_mapped_window": true,
+    "second_run_mapped_window": true,
+    "data_directory_reused": true,
+    "data_files": [
+      "history.sqlite3",
+      "history.sqlite3.transactions.lock",
+      "objects/"
+    ]
+  },
+  "known_build_issue": "makepkg enables -flto=auto for C/C++; rust-lld cannot link the LTO objects inside the bundled SQLite archive, so the PKGBUILD strips that flag before cargo build.",
+  "notes": "Release binary and the extracted package were launched with temporary HOMEs and GDK_BACKEND=x11. Real DarkShadow, HDR and Mon.qml paths were not read or written. The package was not installed into the live system."
 }
