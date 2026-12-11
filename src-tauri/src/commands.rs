@@ -2,6 +2,7 @@ use crate::{
     adapters::darkshadow::{DarkShadowAdapter, DarkShadowEdit, DarkShadowSettings},
     catalog::{self, history::HistoryEvent, model::InventoryReport},
     configs::transaction::{ApplyResult, ChangePreview, ConfigContent, ConfigEdit, RecoveryReport},
+    merge::{MergeReport, MergeResolution},
     snapshots::{ConfigRecord, FileDiff, ObjectStore, SnapshotRecord},
     storage::Store,
 };
@@ -109,6 +110,33 @@ pub async fn diff_snapshot(
     let objects = state.objects.clone();
     snapshot_task(&state, move |store| {
         store.diff_snapshot(&objects, snapshot_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn merge_config_snapshots(
+    base_snapshot_id: i32,
+    updated_snapshot_id: i32,
+    state: tauri::State<'_, AppState>,
+) -> Result<MergeReport, String> {
+    let objects = state.objects.clone();
+    snapshot_task(&state, move |store| {
+        store.merge_report(&objects, base_snapshot_id, updated_snapshot_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn prepare_merge_changes(
+    base_snapshot_id: i32,
+    updated_snapshot_id: i32,
+    resolutions: Vec<MergeResolution>,
+    state: tauri::State<'_, AppState>,
+) -> Result<ChangePreview, String> {
+    let objects = state.objects.clone();
+    snapshot_task(&state, move |store| {
+        store.prepare_merge_changes(&objects, base_snapshot_id, updated_snapshot_id, resolutions)
     })
     .await
 }

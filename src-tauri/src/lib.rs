@@ -1,6 +1,7 @@
 pub mod adapters;
 pub mod catalog;
 pub mod configs;
+pub mod merge;
 pub mod snapshots;
 pub mod storage;
 
@@ -47,7 +48,9 @@ pub fn run() {
             commands::recover_transactions,
             commands::darkshadow_settings,
             commands::darkshadow_monitors,
-            commands::prepare_darkshadow_changes
+            commands::prepare_darkshadow_changes,
+            commands::merge_config_snapshots,
+            commands::prepare_merge_changes
         ])
         .run(tauri::generate_context!())
         .expect("Не удалось запустить менеджер программ");

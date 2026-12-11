@@ -1,10 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import type { ChangePreview, ConfigContent, ConfigEdit, ConfigRecord, FileDiff, RecoveryReport, SnapshotRecord } from '../../lib/contracts';
+import type { ChangePreview, ConfigContent, ConfigEdit, ConfigRecord, FileDiff, MergeChoice, MergeReport, MergeResolution, RecoveryReport, SnapshotRecord } from '../../lib/contracts';
 
 const statuses: Record<string, string> = { unchanged: 'Без изменений', modified: 'Изменён', added: 'Добавлен', removed: 'Удалён', permissions: 'Изменены права', symlink: 'Симлинк', unreadable: 'Не прочитан' };
+const mergeStatuses: Record<string, string> = { ready: 'Готово к переносу', conflict: 'Требует выбора', unchanged: 'Без изменений', compare: 'Только сравнение', updated_removed: 'Удалён в обновлении' };
+const choiceNames: Record<MergeChoice, string> = { personal: 'Оставить текущую правку', updated: 'Взять версию обновления', base: 'Оставить как в базе' };
 const mode = (value: number | null) => value === null ? 'нет' : value.toString(8).padStart(3, '0');
 type Comparison = { snapshot: SnapshotRecord; files: FileDiff[] | null; error?: string };
+type MergeChoices = Record<string, (MergeChoice | null)[]>;
+
+function initialMergeChoices(report: MergeReport): MergeChoices {
+  const choices: MergeChoices = {};
+  for (const file of report.files) {
+    if (file.conflicts.length > 0) choices[file.path] = file.conflicts.map(() => null);
+  }
+  return choices;
+}
+
 
 export function ChangePreviewDialog({ preview, close, apply, busy, error }: { preview: ChangePreview; close: () => void; apply: () => void; busy: boolean; error: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -42,6 +54,43 @@ function SnapshotComparison({ comparison, close }: { comparison: Comparison; clo
   </dialog>;
 }
 
+function MergeDialog({ report, choices, setChoice, close, prepare, busy, error }: { report: MergeReport; choices: MergeChoices; setChoice: (path: string, id: number, choice: MergeChoice) => void; close: () => void; prepare: () => void; busy: boolean; error: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const unresolved = report.files.some(file => file.conflicts.some(conflict => choices[file.path]?.[conflict.id] === null || choices[file.path]?.[conflict.id] === undefined));
+  const transferable = report.files.some(file => file.status === 'ready' || file.status === 'conflict');
+  return <dialog ref={dialog} className="snapshot-dialog" aria-label="Изменения после обновления" onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
+    <header><div><h2>Изменения после обновления</h2><p>База до правок / текущий файл / новая версия</p></div><button onClick={close} disabled={busy} aria-label="Закрыть перенос">Закрыть</button></header>
+    <div className="comparison-body">
+      <p className="history-note">Ничего не записывается сразу. После выбора откроется обычная проверка изменений, и только подтверждение применит файлы.</p>
+      {error && <p role="alert">{error}</p>}
+      {!transferable && <p className="history-note">Нет файлов, которые можно перенести автоматически. Доступно только сравнение.</p>}
+      {report.files.map(file => <section className="file-comparison" key={file.path}>
+        <div className="file-comparison-heading"><code>{file.path}</code><span>{mergeStatuses[file.status] || file.status}</span></div>
+        {file.message && <p className="history-note">{file.message}</p>}
+        {file.binary && <p className="history-note">Двоичный файл</p>}
+        {file.diff && <><p className="history-note">Что будет перенесено в текущий файл</p><pre aria-label={`Перенос ${file.path}`}>{file.diff.split('\n').map((line, i) => <span key={i} className={line.startsWith('+') ? 'diff-add' : line.startsWith('-') ? 'diff-remove' : line.startsWith('@@') ? 'diff-hunk' : ''}>{line}{'\n'}</span>)}</pre></>}
+        {file.conflicts.map(conflict => {
+          const selected = choices[file.path]?.[conflict.id] ?? null;
+          const group = `${file.path}-${conflict.id}`;
+          return <section className="merge-conflict" key={conflict.id} aria-label={`Конфликт ${conflict.id + 1} в ${file.path}`}>
+            <h3>Конфликт {conflict.id + 1}</h3>
+            <div className="merge-columns">
+              <div><span>База</span><pre>{conflict.base || 'Пусто'}</pre></div>
+              <div><span>Текущий файл</span><pre>{conflict.personal || 'Пусто'}</pre></div>
+              <div><span>После обновления</span><pre>{conflict.updated || 'Пусто'}</pre></div>
+            </div>
+            <div className="merge-choice" role="radiogroup" aria-label={`Вариант для конфликта ${conflict.id + 1}`}>
+              {(['personal', 'updated', 'base'] as const).map(choice => <label key={choice}><input type="radio" name={group} value={choice} checked={selected === choice} disabled={busy} onChange={() => setChoice(file.path, conflict.id, choice)} />{choiceNames[choice]}</label>)}
+            </div>
+          </section>;
+        })}
+      </section>)}
+      <div className="preview-actions"><button onClick={close} disabled={busy}>Отмена</button><button onClick={prepare} disabled={busy || unresolved || !transferable}>Подготовить перенос</button></div>
+    </div>
+  </dialog>;
+}
+
 export function ConfigSnapshots({ appId }: { appId: string }) {
   const [data, setData] = useState<{ configs: ConfigRecord[]; snapshots: SnapshotRecord[] } | null>(null);
   const [path, setPath] = useState('');
@@ -56,6 +105,12 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
   const [editorBusy, setEditorBusy] = useState(false);
   const [applied, setApplied] = useState('');
   const [recoveryErrors, setRecoveryErrors] = useState<string[]>([]);
+  const [mergeBaseId, setMergeBaseId] = useState<number | null>(null);
+  const [mergeUpdatedId, setMergeUpdatedId] = useState<number | null>(null);
+  const [mergeReport, setMergeReport] = useState<MergeReport | null>(null);
+  const [mergeChoices, setMergeChoices] = useState<MergeChoices>({});
+  const [mergeBusy, setMergeBusy] = useState(false);
+  const [mergeError, setMergeError] = useState('');
   const scope = useRef(0);
   const comparisonRequest = useRef(0);
 
@@ -66,6 +121,8 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
     ]);
     if (scope.current === epoch) {
       setData({ configs, snapshots });
+      setMergeBaseId(current => current !== null && snapshots.some(snapshot => snapshot.id === current) ? current : snapshots[1]?.id ?? null);
+      setMergeUpdatedId(current => current !== null && snapshots.some(snapshot => snapshot.id === current) ? current : snapshots[0]?.id ?? null);
       setEditorConfigId(currentId => currentId && configs.some(config => config.id === currentId) ? currentId : configs[0]?.id || null);
       if (configs.length > 0) {
         void invoke<RecoveryReport>('recover_transactions', {}).then(report => {
@@ -77,6 +134,7 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
   useEffect(() => {
     const epoch = ++scope.current;
     setData(null); setError(''); setPath(''); setLabel(''); setBusy(false); setEditorBusy(false); setRecoveryErrors([]); setComparison(null); setEditor(null); setEditorText(''); setEditorConfigId(null); setPreview(null); setApplied('');
+    setMergeBaseId(null); setMergeUpdatedId(null); setMergeReport(null); setMergeChoices({}); setMergeError(''); setMergeBusy(false);
     void load(epoch).catch(err => { if (scope.current === epoch) setError(String(err)); });
     return () => { ++scope.current; ++comparisonRequest.current; };
   }, [appId]);
@@ -113,6 +171,43 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
     } catch (err) {
       if (scope.current === epoch && comparisonRequest.current === request) setComparison({ snapshot, files: null, error: String(err) });
     }
+  }
+
+  async function compareMerge() {
+    if (mergeBaseId === null || mergeUpdatedId === null || mergeBaseId === mergeUpdatedId) return;
+    const epoch = scope.current;
+    setMergeBusy(true); setMergeError('');
+    try {
+      const report = await invoke<MergeReport>('merge_config_snapshots', { baseSnapshotId: mergeBaseId, updatedSnapshotId: mergeUpdatedId });
+      if (scope.current !== epoch) return;
+      setMergeReport(report);
+      setMergeChoices(initialMergeChoices(report));
+    } catch (err) { if (scope.current === epoch) setMergeError(String(err)); }
+    finally { if (scope.current === epoch) setMergeBusy(false); }
+  }
+
+  function setMergeChoice(path: string, id: number, choice: MergeChoice) {
+    setMergeChoices(current => ({ ...current, [path]: (current[path] ?? []).map((value, index) => index === id ? choice : value) }));
+  }
+
+  async function prepareMerge() {
+    if (!mergeReport) return;
+    const epoch = scope.current;
+    setMergeBusy(true); setMergeError('');
+    try {
+      const resolutions: MergeResolution[] = mergeReport.files
+        .filter(file => file.conflicts.length > 0)
+        .map(file => ({ path: file.path, choices: (mergeChoices[file.path] ?? []).filter((choice): choice is MergeChoice => choice !== null) }));
+      const next = await invoke<ChangePreview>('prepare_merge_changes', {
+        baseSnapshotId: mergeReport.base_snapshot_id,
+        updatedSnapshotId: mergeReport.updated_snapshot_id,
+        resolutions,
+      });
+      if (scope.current !== epoch) return;
+      setMergeReport(null);
+      setPreview(next);
+    } catch (err) { if (scope.current === epoch) setMergeError(String(err)); }
+    finally { if (scope.current === epoch) setMergeBusy(false); }
   }
 
   async function prepare() {
@@ -163,8 +258,23 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
     </form>
     <ul className="snapshot-list">{data?.snapshots.map(snapshot => <li key={snapshot.id}><button aria-label={`Сравнить ${snapshot.label}`} onClick={() => void compare(snapshot)}><span>{snapshot.label}</span><time dateTime={snapshot.created_at}>{new Date(snapshot.created_at).toLocaleDateString('ru-RU')}</time></button></li>)}</ul>
     {data && data.snapshots.length === 0 && <p className="history-note">Снимков пока нет</p>}
+    {data && data.snapshots.length >= 2 && <section className="merge-review" aria-label="Изменения после обновления">
+      <h4>Изменения после обновления</h4>
+      <p className="history-note">Сравниваются база до правок, текущий файл и снимок новой версии. Конфликты требуют ручного выбора.</p>
+      <div className="merge-picker">
+        <label>База до правок<select aria-label="Снимок базы" value={mergeBaseId ?? ''} onChange={event => setMergeBaseId(Number(event.target.value) || null)} disabled={mergeBusy}>
+          {data.snapshots.map(snapshot => <option key={snapshot.id} value={snapshot.id}>{snapshot.label} · {new Date(snapshot.created_at).toLocaleDateString('ru-RU')}</option>)}
+        </select></label>
+        <label>Новая версия<select aria-label="Снимок после обновления" value={mergeUpdatedId ?? ''} onChange={event => setMergeUpdatedId(Number(event.target.value) || null)} disabled={mergeBusy}>
+          {data.snapshots.map(snapshot => <option key={snapshot.id} value={snapshot.id}>{snapshot.label} · {new Date(snapshot.created_at).toLocaleDateString('ru-RU')}</option>)}
+        </select></label>
+      </div>
+      <button onClick={() => void compareMerge()} disabled={mergeBusy || mergeBaseId === null || mergeUpdatedId === null || mergeBaseId === mergeUpdatedId}>Сравнить обновление</button>
+      {mergeError && !mergeReport && <p role="alert">{mergeError}</p>}
+    </section>}
     {!data && !error && <p className="history-note">Загрузка…</p>}
     {comparison && <SnapshotComparison comparison={comparison} close={() => { ++comparisonRequest.current; setComparison(null); }} />}
+    {mergeReport && <MergeDialog report={mergeReport} choices={mergeChoices} setChoice={setMergeChoice} close={() => { setMergeReport(null); setMergeError(''); }} prepare={() => void prepareMerge()} busy={mergeBusy} error={mergeError} />}
     {preview && <ChangePreviewDialog preview={preview} busy={editorBusy} error={error} close={() => setPreview(null)} apply={() => void apply()} />}
   </section>;
 }

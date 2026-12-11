@@ -156,3 +156,54 @@ test('recovery conflicts are shown when configs are opened', async () => {
   render(<ConfigSnapshots appId="pacman:git" />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Требуется восстановление: /test/Mon.qml');
 });
+
+test('two snapshots show three-way conflict choices before a normal preview', async () => {
+  const baseSnapshot = { ...snapshot, id: 1, label: 'База' };
+  const updatedSnapshot = { ...snapshot, id: 2, label: 'Обновление' };
+  const preview = {
+    id: 'merge-tx',
+    files: [{ path: config.path, old_hash: 'a'.repeat(64), old_mode: 420, new_hash: 'b'.repeat(64), new_mode: 420, diff: '-interval: 1200\n+interval: 800\n', binary: false }],
+  };
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'recover_transactions') return { recovered: 0, conflicts: [] };
+    const input = args as Record<string, unknown>;
+    if (command === 'list_configs') return [config];
+    if (command === 'list_snapshots') return [updatedSnapshot, baseSnapshot];
+    if (command === 'read_config') return { id: 1, path: config.path, contents: 'interval: 1200\n', mode: 420, hash: 'a'.repeat(64) };
+    if (command === 'merge_config_snapshots') {
+      expect(input.baseSnapshotId).toBe(1);
+      expect(input.updatedSnapshotId).toBe(2);
+      return {
+        base_snapshot_id: 1,
+        updated_snapshot_id: 2,
+        files: [{
+          path: config.path,
+          status: 'conflict',
+          message: 'Конфликтов: 1. Выберите вариант для каждого конфликта.',
+          diff: null,
+          binary: false,
+          conflicts: [{ id: 0, base: 'interval: 1000\n', personal: 'interval: 1200\n', updated: 'interval: 800\n' }],
+        }],
+      };
+    }
+    if (command === 'prepare_merge_changes') {
+      expect(input.resolutions).toEqual([{ path: config.path, choices: ['updated'] }]);
+      return preview;
+    }
+    throw `Unexpected command ${command}`;
+  });
+  render(<ConfigSnapshots appId="pacman:git" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Сравнить обновление' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Изменения после обновления' });
+  expect(within(dialog).getByText('Текущий файл')).toBeInTheDocument();
+  expect(within(dialog).getByText('interval: 1000')).toBeInTheDocument();
+  expect(within(dialog).getByText('interval: 1200')).toBeInTheDocument();
+  expect(within(dialog).getByText('interval: 800')).toBeInTheDocument();
+  const prepare = within(dialog).getByRole('button', { name: 'Подготовить перенос' });
+  expect(prepare).toBeDisabled();
+  await userEvent.click(within(dialog).getByRole('radio', { name: 'Взять версию обновления' }));
+  expect(prepare).not.toBeDisabled();
+  await userEvent.click(prepare);
+  const previewDialog = await screen.findByRole('dialog', { name: 'Проверка изменений' });
+  expect(within(previewDialog).getByText('+interval: 800')).toBeInTheDocument();
+});
