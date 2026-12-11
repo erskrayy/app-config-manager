@@ -13,6 +13,12 @@ sha256sums=('SKIP')
 
 build() {
   cd "$srcdir/$pkgname-$pkgver"
+  # makepkg enables LTO for C/C++; rust-lld does not link the LTO objects that
+  # the bundled SQLite archive then contains, so the final link loses symbols.
+  CFLAGS="${CFLAGS//-flto=auto/}"
+  CXXFLAGS="${CXXFLAGS//-flto=auto/}"
+  LDFLAGS="${LDFLAGS//-flto=auto/}"
+  export CFLAGS CXXFLAGS LDFLAGS
   npm ci --no-audit --no-fund
   npm run build
   cargo build --release --manifest-path src-tauri/Cargo.toml
