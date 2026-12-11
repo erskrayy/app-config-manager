@@ -215,3 +215,63 @@ fn profile_skips_files_that_match_the_current_state() {
         .to_string();
     assert!(error.contains("совпадает"), "{error}");
 }
+
+#[test]
+fn work_look_experiment_and_return_round_trip() {
+    let f = Fixture::new();
+    let mut store = f.store();
+    let objects = f.objects();
+    let mon = f.root.join("Mon.qml");
+    let bar = f.root.join("bar.json");
+    fs::write(&mon, "interval: 1000\n").unwrap();
+    fs::write(&bar, "{\"height\": 28}\n").unwrap();
+    store.register_config(APP, &mon).unwrap();
+    store.register_config(APP, &bar).unwrap();
+    let work = store.create_snapshot(&objects, APP, "Рабочий вид").unwrap();
+    let work_profile = store.create_profile(APP, work, "Рабочий", &[]).unwrap();
+
+    // Experiment: change only Mon.qml, then save it as a partial profile.
+    fs::write(&mon, "interval: 1500\n").unwrap();
+    let experiment = store.create_snapshot(&objects, APP, "Эксперимент").unwrap();
+    let experiment_profile = store
+        .create_profile(
+            APP,
+            experiment,
+            "Эксперимент",
+            &[mon.to_str().unwrap().into()],
+        )
+        .unwrap();
+    assert_eq!(store.list_profiles(APP).unwrap().len(), 2);
+
+    // Change another file that the experiment profile must not touch.
+    fs::write(&bar, "{\"height\": 40}\n").unwrap();
+
+    // Return to the working look.
+    let preview = store.preview_profile(&objects, work_profile).unwrap();
+    assert_eq!(preview.files.len(), 2);
+    store.apply_changes(&objects, &preview.id).unwrap();
+    assert_eq!(fs::read_to_string(&mon).unwrap(), "interval: 1000\n");
+    assert_eq!(fs::read_to_string(&bar).unwrap(), "{\"height\": 28}\n");
+
+    // Re-apply the partial experiment profile: only Mon.qml changes.
+    let preview = store.preview_profile(&objects, experiment_profile).unwrap();
+    assert_eq!(preview.files.len(), 1);
+    assert_eq!(preview.files[0].path, mon.to_str().unwrap());
+    store.apply_changes(&objects, &preview.id).unwrap();
+    assert_eq!(fs::read_to_string(&mon).unwrap(), "interval: 1500\n");
+    assert_eq!(fs::read_to_string(&bar).unwrap(), "{\"height\": 28}\n");
+}
+
+#[test]
+fn profile_rows_are_scoped_to_one_application() {
+    let f = Fixture::new();
+    let mut store = f.store();
+    let objects = f.objects();
+    let path = f.root.join("a.json");
+    fs::write(&path, "a: 1\n").unwrap();
+    store.register_config(APP, &path).unwrap();
+    let snapshot = store.create_snapshot(&objects, APP, "База").unwrap();
+    let profile = store.create_profile(APP, snapshot, "Мой", &[]).unwrap();
+    assert_eq!(store.list_profiles(APP).unwrap()[0].id, profile);
+    assert!(store.list_profiles("pacman:missing").unwrap().is_empty());
+}
