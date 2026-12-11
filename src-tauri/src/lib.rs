@@ -50,6 +50,7 @@ pub fn run() {
             commands::list_configs,
             commands::create_snapshot,
             commands::list_snapshots,
+            commands::list_snapshot_files,
             commands::diff_snapshot,
             commands::read_config,
             commands::prepare_changes,

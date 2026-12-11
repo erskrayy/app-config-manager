@@ -15,6 +15,8 @@ test('explicit file registration and snapshot creation lead to a current-file di
   const snapshots: typeof snapshot[] = [];
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === 'recover_transactions') return { recovered: 0, conflicts: [] };
+    if (command === 'list_profiles') return [];
+    if (command === 'list_snapshot_files') return [];
     const input = args as Record<string, unknown>;
     if (command === 'list_configs') return [...configs];
     if (command === 'list_snapshots') return [...snapshots];
@@ -182,6 +184,8 @@ test('two snapshots show three-way conflict choices before a normal preview', as
   };
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === 'recover_transactions') return { recovered: 0, conflicts: [] };
+    if (command === 'list_profiles') return [];
+    if (command === 'list_snapshot_files') return [];
     const input = args as Record<string, unknown>;
     if (command === 'list_configs') return [config];
     if (command === 'list_snapshots') return [updatedSnapshot, baseSnapshot];

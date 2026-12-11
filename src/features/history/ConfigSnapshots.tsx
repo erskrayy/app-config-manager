@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { ChangePreviewDialog } from './ChangePreviewDialog';
+import { Profiles } from '../profiles/Profiles';
 import type { ChangePreview, ConfigChange, ConfigContent, ConfigEdit, ConfigRecord, FileDiff, MergeChoice, MergeReport, MergeResolution, RecoveryReport, SnapshotRecord } from '../../lib/contracts';
 
 const statuses: Record<string, string> = { unchanged: 'Без изменений', modified: 'Изменён', added: 'Добавлен', removed: 'Удалён', permissions: 'Изменены права', symlink: 'Симлинк', unreadable: 'Не прочитан' };
@@ -18,25 +20,6 @@ function initialMergeChoices(report: MergeReport): MergeChoices {
   return choices;
 }
 
-
-export function ChangePreviewDialog({ preview, close, apply, busy, error }: { preview: ChangePreview; close: () => void; apply: () => void; busy: boolean; error: string }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  const unavailable = preview.files.some(file => file.diff === null || file.binary);
-  return <dialog ref={dialog} className="snapshot-dialog" aria-label="Проверка изменений" onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
-    <header><div><h2>Проверка изменений</h2><p>{preview.files.length} файл перед применением</p></div><button onClick={close} disabled={busy} aria-label="Закрыть проверку">Закрыть</button></header>
-    <div className="comparison-body">
-      {error && <p role="alert">{error}</p>}
-      {unavailable && <p>Просмотр изменений недоступен для большого или двоичного файла. Применение заблокировано.</p>}
-      {preview.files.map(file => <section className="file-comparison" key={file.path}>
-        <div className="file-comparison-heading"><code>{file.path}</code><span>Будет изменён</span></div>
-        {file.diff && <pre aria-label={`Изменения ${file.path}`}>{file.diff.split('\n').map((line, i) => <span key={i} className={line.startsWith('+') ? 'diff-add' : line.startsWith('-') ? 'diff-remove' : line.startsWith('@@') ? 'diff-hunk' : ''}>{line}{'\n'}</span>)}</pre>}
-        {file.binary && <p className="history-note">Двоичный файл</p>}
-      </section>)}
-      <div className="preview-actions"><button onClick={close} disabled={busy}>Отмена</button><button onClick={apply} disabled={busy || unavailable}>Применить</button></div>
-    </div>
-  </dialog>;
-}
 
 function SnapshotComparison({ comparison, close }: { comparison: Comparison; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -287,6 +270,7 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
     </form>
     <ul className="snapshot-list">{data?.snapshots.map(snapshot => <li key={snapshot.id}><button aria-label={`Сравнить ${snapshot.label}`} onClick={() => void compare(snapshot)}><span>{snapshot.label}</span><time dateTime={snapshot.created_at}>{new Date(snapshot.created_at).toLocaleDateString('ru-RU')}</time></button></li>)}</ul>
     {data && data.snapshots.length === 0 && <p className="history-note">Снимков пока нет</p>}
+    {data && data.snapshots.length > 0 && <Profiles appId={appId} snapshots={data.snapshots} onPreview={next => { setError(''); setPreview(next); }} />}
     {data && data.snapshots.length >= 2 && <section className="merge-review" aria-label="Изменения после обновления">
       <h4>Изменения после обновления</h4>
       <p className="history-note">Сравниваются база до правок, текущий файл и снимок новой версии. Конфликты требуют ручного выбора.</p>

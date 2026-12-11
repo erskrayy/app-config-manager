@@ -156,6 +156,14 @@ pub async fn list_snapshots(
 }
 
 #[tauri::command]
+pub async fn list_snapshot_files(
+    snapshot_id: i32,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<crate::snapshots::SnapshotFile>, String> {
+    snapshot_task(&state, move |store| store.snapshot_files(snapshot_id)).await
+}
+
+#[tauri::command]
 pub async fn diff_snapshot(
     snapshot_id: i32,
     state: tauri::State<'_, AppState>,

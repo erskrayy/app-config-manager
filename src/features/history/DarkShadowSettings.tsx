@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { ChangePreview, DarkShadowEdit, DarkShadowFile, DarkShadowFieldSpec, DarkShadowSettings as Settings, RecoveryReport } from '../../lib/contracts';
-import { ChangePreviewDialog } from './ConfigSnapshots';
+import { ChangePreviewDialog } from './ChangePreviewDialog';
 
 type JsonObject = Record<string, unknown>;
 function parse(file: DarkShadowFile): JsonObject {
