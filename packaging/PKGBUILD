@@ -1,0 +1,27 @@
+# Maintainer: local build
+pkgname=app-config-manager
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Каталог установленных программ, история версий и безопасное редактирование конфигов"
+arch=('x86_64')
+url="https://example.invalid/app-config-manager"
+license=('MIT')
+depends=('glibc' 'gcc-libs' 'gtk3' 'webkit2gtk-4.1')
+makedepends=('cargo' 'rust' 'nodejs' 'npm')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+  npm ci --no-audit --no-fund
+  npm run build
+  cargo build --release --manifest-path src-tauri/Cargo.toml
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+  install -Dm755 src-tauri/target/release/app-config-manager "$pkgdir/usr/bin/app-config-manager"
+  install -Dm644 packaging/app-config-manager.desktop "$pkgdir/usr/share/applications/app-config-manager.desktop"
+  install -Dm644 packaging/app-config-manager.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/app-config-manager.svg"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

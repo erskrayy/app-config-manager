@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Менеджер программ
+GenericName=Менеджер программ и настроек
+Comment=Каталог установленных программ, история версий и безопасное редактирование конфигов
+Exec=app-config-manager
+Icon=app-config-manager
+Terminal=false
+Categories=Settings;
+Keywords=packages;config;history;pacman;flatpak;
+StartupNotify=true
