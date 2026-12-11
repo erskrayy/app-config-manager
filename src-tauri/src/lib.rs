@@ -1,3 +1,4 @@
+pub mod adapters;
 pub mod catalog;
 pub mod configs;
 pub mod snapshots;
@@ -25,6 +26,9 @@ pub fn run() {
                 store: std::sync::Arc::new(std::sync::Mutex::new(store)),
                 scan_lock: tokio::sync::Mutex::new(()),
                 objects: std::sync::Arc::new(objects),
+                darkshadow: std::sync::Arc::new(
+                    adapters::darkshadow::DarkShadowAdapter::from_environment(),
+                ),
             });
             Ok(())
         })
@@ -40,7 +44,10 @@ pub fn run() {
             commands::read_config,
             commands::prepare_changes,
             commands::apply_changes,
-            commands::recover_transactions
+            commands::recover_transactions,
+            commands::darkshadow_settings,
+            commands::darkshadow_monitors,
+            commands::prepare_darkshadow_changes
         ])
         .run(tauri::generate_context!())
         .expect("Не удалось запустить менеджер программ");

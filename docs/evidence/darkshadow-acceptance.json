@@ -1,0 +1,16 @@
+{
+  "fixture_only": true,
+  "fixture_home": "/tmp/opencode/darkshadow-native-acceptance-diq0_lug",
+  "fixture_version": "5.06",
+  "native_window_mapped": true,
+  "native_executable": "src-tauri/target/debug/app-config-manager",
+  "screenshot": "/tmp/opencode/darkshadow-native.png",
+  "real_config_paths_written": false,
+  "form_at_spi_preview": "passed",
+  "form_at_spi_apply": "passed",
+  "preview_files": ["screens.json", "bar.json", "desktop.json"],
+  "changed_fixture_files": [".config/rice/screens.json", ".config/rice/bar.json", ".config/rice/desktop.json"],
+  "preserved_unknown_key": "screens.json.future.keep",
+  "unchanged_fixture_files": [".config/rice/version", ".config/quickshell/rice-desktop/Mon.qml", ".config/hypr/user.lua"],
+  "notes": "Native smoke and AT-SPI acceptance launched the rebuilt Tauri executable with an isolated HOME containing DarkShadow fixtures. Preview displayed screens/bar/desktop changes without changing fixture hashes. AT-SPI changed the monitor to DP-2, disabled the panel, moved the dock to top, enabled the weather widget, confirmed the diff, and applied only the three intended JSON files. Unknown screen keys survived. Real configuration paths were not used."
+}

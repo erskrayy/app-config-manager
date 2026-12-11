@@ -29,6 +29,7 @@ pub enum PackageOrigin {
 #[serde(rename_all = "snake_case")]
 pub enum ConfigSupport {
     None,
+    Darkshadow,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]

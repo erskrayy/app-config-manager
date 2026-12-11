@@ -1,8 +1,18 @@
 // Generated from Rust models by npm run contracts. Do not edit.
+export type DarkShadowFileKind = "version" | "screens" | "bar" | "desktop" | "mon_qml" | "user_lua";
+export type DarkShadowFormat = "version" | "json" | "qml" | "lua";
+export type DarkShadowFieldType = "text" | "boolean" | "integer" | "number" | "select";
+export type DarkShadowFieldSpec = { path: string, label: string, kind: DarkShadowFieldType, min: number | null, max: number | null, options: Array<string>, };
+export type DarkShadowSchema = { kind: DarkShadowFileKind, fields: Array<DarkShadowFieldSpec>, };
+export type DarkShadowCapabilities = { version: boolean, known_configs: boolean, schema_supported: boolean, json_forms: boolean, reload: boolean, };
+export type DarkShadowDetection = { version: string | null, capabilities: DarkShadowCapabilities, errors: Array<string>, };
+export type DarkShadowFile = { kind: DarkShadowFileKind, format: DarkShadowFormat, path: string, exists: boolean, editable: boolean, contents: string | null, hash: string | null, mode: number | null, error: string | null, };
+export type DarkShadowSettings = { detection: DarkShadowDetection, files: Array<DarkShadowFile>, schemas: Array<DarkShadowSchema>, };
+export type DarkShadowEdit = { kind: DarkShadowFileKind, contents: string, expected_hash: string, expected_mode: number, };
 export type Source = "pacman" | "flatpak" | "manual";
 export type VersionKind = "package" | "application" | "commit" | "unknown";
 export type PackageOrigin = "repository" | "foreign";
-export type ConfigSupport = "none";
+export type ConfigSupport = "none" | "darkshadow";
 export type AppRecord = { id: string, name: string, source: Source, installed_version: string | null, version_kind: VersionKind, package_origin: PackageOrigin | null, config_support: ConfigSupport, application_id: string | null, scope: string | null, branch: string | null, arch: string | null, commit: string | null, };
 export type SourceError = { source: string, message: string, };
 export type InventoryReport = { apps: Array<AppRecord>, source_errors: Array<SourceError>, };

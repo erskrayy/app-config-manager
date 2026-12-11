@@ -102,9 +102,13 @@ impl Store {
                 Source::Flatpak => {
                     error.source == "flatpak" || error.source.starts_with("flatpak:")
                 }
-                Source::Manual => true,
+                Source::Manual => error.source == "darkshadow",
             });
-            if *present && !seen.contains(id) && !failed && app.source != Source::Manual {
+            if *present
+                && !seen.contains(id)
+                && !failed
+                && (app.source != Source::Manual || app.id == "manual:darkshadow")
+            {
                 tx.execute("UPDATE apps SET present=0 WHERE id=?1", [id])?;
                 events.push(HistoryEvent {
                     app_id: id.clone(),

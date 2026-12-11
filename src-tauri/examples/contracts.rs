@@ -1,3 +1,4 @@
+use app_config_manager::adapters::darkshadow::*;
 use app_config_manager::catalog::history::HistoryEvent;
 use app_config_manager::catalog::model::*;
 use app_config_manager::configs::transaction::{
@@ -9,6 +10,16 @@ use ts_rs::TS;
 fn main() {
     let config = ts_rs::Config::default();
     let types = [
+        DarkShadowFileKind::decl(&config),
+        DarkShadowFormat::decl(&config),
+        DarkShadowFieldType::decl(&config),
+        DarkShadowFieldSpec::decl(&config),
+        DarkShadowSchema::decl(&config),
+        DarkShadowCapabilities::decl(&config),
+        DarkShadowDetection::decl(&config),
+        DarkShadowFile::decl(&config),
+        DarkShadowSettings::decl(&config),
+        DarkShadowEdit::decl(&config),
         Source::decl(&config),
         VersionKind::decl(&config),
         PackageOrigin::decl(&config),

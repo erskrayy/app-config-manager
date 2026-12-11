@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { AppRecord, InventoryReport, Source } from '../lib/contracts';
 import { AppHistory } from '../features/history/AppHistory';
 import { ConfigSnapshots } from '../features/history/ConfigSnapshots';
+import { DarkShadowSettings } from '../features/history/DarkShadowSettings';
 import './app.css';
 
 const sourceNames: Record<Source, string> = { pacman: 'Pacman', flatpak: 'Flatpak', manual: 'Вручную' };
@@ -105,6 +106,7 @@ export function App() {
           {current.package_origin === 'foreign' && <p className="origin-note">Пакет вне репозиториев. Может быть установлен из AUR или вручную.</p>}
           {current.commit && <details className="technical"><summary>Commit</summary><code>{current.commit}</code></details>}
           <AppHistory appId={current.id} scannedAt={scannedAt} />
+          {current.id === 'manual:darkshadow' && <DarkShadowSettings />}
           <ConfigSnapshots appId={current.id} />
         </div> : <div className="detail-placeholder">Выберите пакет</div>}
       </section>

@@ -6,7 +6,7 @@ const statuses: Record<string, string> = { unchanged: 'Без изменений
 const mode = (value: number | null) => value === null ? 'нет' : value.toString(8).padStart(3, '0');
 type Comparison = { snapshot: SnapshotRecord; files: FileDiff[] | null; error?: string };
 
-function ChangePreviewDialog({ preview, close, apply, busy, error }: { preview: ChangePreview; close: () => void; apply: () => void; busy: boolean; error: string }) {
+export function ChangePreviewDialog({ preview, close, apply, busy, error }: { preview: ChangePreview; close: () => void; apply: () => void; busy: boolean; error: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   const unavailable = preview.files.some(file => file.diff === null || file.binary);

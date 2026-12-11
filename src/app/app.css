@@ -12,6 +12,12 @@
 }
 
 * { box-sizing: border-box; }
+.darkshadow-settings { margin-top: 24px; }
+.darkshadow-settings fieldset { border: 1px solid var(--line); margin: 14px 0; padding: 12px; min-width: 0; }
+.darkshadow-settings label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0; font-size: 13px; }
+.darkshadow-settings input:not([type=checkbox]), .darkshadow-settings select { max-width: 150px; min-width: 0; color: inherit; background: #202326; border: 1px solid var(--line); padding: 6px; }
+.darkshadow-settings code { overflow-wrap: anywhere; }
+.darkshadow-settings > button { border: 1px solid var(--line); background: #202326; padding: 8px; }
 body { margin: 0; }
 button, input { font: inherit; }
 button { color: inherit; cursor: pointer; }

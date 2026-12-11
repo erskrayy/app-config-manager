@@ -1,4 +1,5 @@
 use crate::{
+    adapters::darkshadow::{DarkShadowAdapter, DarkShadowEdit, DarkShadowSettings},
     catalog::{self, history::HistoryEvent, model::InventoryReport},
     configs::transaction::{ApplyResult, ChangePreview, ConfigContent, ConfigEdit, RecoveryReport},
     snapshots::{ConfigRecord, FileDiff, ObjectStore, SnapshotRecord},
@@ -10,6 +11,42 @@ pub struct AppState {
     pub store: Arc<Mutex<Store>>,
     pub scan_lock: tokio::sync::Mutex<()>,
     pub objects: Arc<ObjectStore>,
+    pub darkshadow: Arc<DarkShadowAdapter>,
+}
+
+#[tauri::command]
+pub async fn darkshadow_settings(
+    state: tauri::State<'_, AppState>,
+) -> Result<DarkShadowSettings, String> {
+    let adapter = state.darkshadow.clone();
+    tokio::task::spawn_blocking(move || adapter.settings().map_err(|error| error.to_string()))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn darkshadow_monitors() -> Result<Vec<String>, String> {
+    let output = catalog::runner::run(
+        "hyprctl",
+        &["monitors", "-j"],
+        std::time::Duration::from_secs(3),
+        256 * 1024,
+    )
+    .await?;
+    crate::adapters::darkshadow::parse_monitor_names(&output).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn prepare_darkshadow_changes(
+    edits: Vec<DarkShadowEdit>,
+    state: tauri::State<'_, AppState>,
+) -> Result<ChangePreview, String> {
+    let adapter = state.darkshadow.clone();
+    let objects = state.objects.clone();
+    snapshot_task(&state, move |store| {
+        adapter.prepare_changes(store, &objects, edits)
+    })
+    .await
 }
 
 async fn snapshot_task<T, F>(state: &AppState, operation: F) -> Result<T, String>
@@ -129,9 +166,31 @@ pub async fn recover_transactions(
 #[tauri::command]
 pub async fn scan_inventory(state: tauri::State<'_, AppState>) -> Result<InventoryReport, String> {
     let _scan = state.scan_lock.lock().await;
-    let report = catalog::scan_inventory().await;
+    let mut report = catalog::scan_inventory().await;
     let database = state.store.clone();
+    let adapter = state.darkshadow.clone();
     tokio::task::spawn_blocking(move || {
+        match adapter.detect() {
+            Ok(detection) => {
+                report
+                    .source_errors
+                    .extend(detection.errors.iter().cloned().map(|message| {
+                        crate::catalog::model::SourceError {
+                            source: "darkshadow".into(),
+                            message,
+                        }
+                    }));
+                if let Some(app) = DarkShadowAdapter::record_from_detection(detection) {
+                    report.apps.push(app);
+                }
+            }
+            Err(error) => report
+                .source_errors
+                .push(crate::catalog::model::SourceError {
+                    source: "darkshadow".into(),
+                    message: error.to_string(),
+                }),
+        }
         let mut store = database.lock().map_err(|e| e.to_string())?;
         store
             .reconcile_inventory(&report)
@@ -181,6 +240,9 @@ pub async fn describe_app(
     })
     .await
     .map_err(|e| e.to_string())??;
+    if app.id == "manual:darkshadow" {
+        return Ok(Some("DarkShadow Desktop — локальная оболочка. JSON-формы используют проверку изменений; Mon.qml и user.lua доступны через текстовый редактор. Перезапуск оболочки выполняется вручную.".into()));
+    }
     catalog::description::describe_record(
         &app,
         catalog::ScanOptions {
