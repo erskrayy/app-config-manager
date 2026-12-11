@@ -42,6 +42,19 @@ cargo test --manifest-path src-tauri/Cargo.toml --no-default-features
 cargo run --manifest-path src-tauri/Cargo.toml --no-default-features --example inventory
 ```
 
+Линтер и release-сборка:
+
+```sh
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
+npm run tauri -- build --no-bundle
+```
+
+Пакет Arch Linux собирается из чистого git-архива; пакет не устанавливается автоматически:
+
+```sh
+./scripts/package-arch.sh
+```
+
 Типы API генерируются из Rust-моделей: `npm run contracts`. После изменений контрактов нужно обновить `src/lib/contracts.ts` и проверить сборку TypeScript.
 
 ## Как читается каталог
