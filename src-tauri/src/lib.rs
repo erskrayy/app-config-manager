@@ -60,7 +60,11 @@ pub fn run() {
             commands::prepare_darkshadow_changes,
             commands::merge_config_snapshots,
             commands::prepare_merge_changes,
-            commands::scan_config_changes
+            commands::scan_config_changes,
+            commands::create_profile,
+            commands::list_profiles,
+            commands::rename_profile,
+            commands::preview_profile
         ])
         .run(tauri::generate_context!())
         .expect("Не удалось запустить менеджер программ");

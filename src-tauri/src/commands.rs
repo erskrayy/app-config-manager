@@ -3,7 +3,7 @@ use crate::{
     catalog::{self, history::HistoryEvent, model::InventoryReport},
     configs::transaction::{ApplyResult, ChangePreview, ConfigContent, ConfigEdit, RecoveryReport},
     merge::{MergeReport, MergeResolution},
-    snapshots::{ConfigRecord, FileDiff, ObjectStore, SnapshotRecord},
+    snapshots::{ConfigRecord, FileDiff, ObjectStore, SnapshotRecord, profiles::ProfileRecord},
     storage::Store,
     watch::ConfigChange,
 };
@@ -88,6 +88,50 @@ pub async fn scan_config_changes(
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<ConfigChange>, String> {
     snapshot_task(&state, move |store| store.scan_config_changes(&app_id)).await
+}
+
+#[tauri::command]
+pub async fn create_profile(
+    app_id: String,
+    snapshot_id: i32,
+    name: String,
+    paths: Option<Vec<String>>,
+    state: tauri::State<'_, AppState>,
+) -> Result<i32, String> {
+    let paths = paths.unwrap_or_default();
+    snapshot_task(&state, move |store| {
+        store.create_profile(&app_id, snapshot_id, &name, &paths)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn list_profiles(
+    app_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<ProfileRecord>, String> {
+    snapshot_task(&state, move |store| store.list_profiles(&app_id)).await
+}
+
+#[tauri::command]
+pub async fn rename_profile(
+    profile_id: i32,
+    name: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    snapshot_task(&state, move |store| store.rename_profile(profile_id, &name)).await
+}
+
+#[tauri::command]
+pub async fn preview_profile(
+    profile_id: i32,
+    state: tauri::State<'_, AppState>,
+) -> Result<ChangePreview, String> {
+    let objects = state.objects.clone();
+    snapshot_task(&state, move |store| {
+        store.preview_profile(&objects, profile_id)
+    })
+    .await
 }
 
 #[tauri::command]

@@ -33,3 +33,4 @@ export type MergeFile = { path: string, status: string, message: string | null, 
 export type MergeReport = { base_snapshot_id: number, updated_snapshot_id: number, files: Array<MergeFile>, };
 export type MergeResolution = { path: string, choices: Array<MergeChoice>, };
 export type ConfigChange = { app_id: string, path: string, kind: string, message: string | null, };
+export type ProfileRecord = { id: number, app_id: string, name: string, snapshot_id: number, created_at: string, file_count: number, };

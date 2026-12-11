@@ -7,6 +7,7 @@ use app_config_manager::configs::transaction::{
 use app_config_manager::merge::{
     MergeChoice, MergeConflict, MergeFile, MergeReport, MergeResolution,
 };
+use app_config_manager::snapshots::profiles::ProfileRecord;
 use app_config_manager::snapshots::{ConfigRecord, FileDiff, SnapshotFile, SnapshotRecord};
 use app_config_manager::watch::ConfigChange;
 use ts_rs::TS;
@@ -48,6 +49,7 @@ fn main() {
         MergeReport::decl(&config),
         MergeResolution::decl(&config),
         ConfigChange::decl(&config),
+        ProfileRecord::decl(&config),
     ];
     let output = format!(
         "// Generated from Rust models by npm run contracts. Do not edit.\n{}\n",

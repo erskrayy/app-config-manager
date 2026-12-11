@@ -18,6 +18,8 @@ use std::{
 };
 use ts_rs::TS;
 
+pub mod profiles;
+
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[derive(Clone, Debug, Serialize, TS)]
