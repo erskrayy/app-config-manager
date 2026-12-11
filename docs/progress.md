@@ -70,3 +70,25 @@ Implemented read-only discovery of the known version/config paths and a catalog 
 Regression coverage uses only temporary fixtures: discovery and catalog removal, supported/unsupported versions, validation, unknown-key preservation, text-only files, stale baseline and symlink rejection. Desktop smoke launched the Tauri executable with a separate temporary `HOME` containing fixture configs; the real configs were not used as test input and no config write was performed. The UI test verifies preserved fixture keys, the explicit preview/apply sequence, recovery conflict visibility and text-only behavior for an unknown schema.
 
 Verification at implementation checkpoint: 55 Rust integration tests across the no-default-features suite, 16 UI tests, TypeScript/Vite production build, Tauri debug build, `cargo fmt --check` and `git diff --check` passed. Native AT-SPI acceptance with fixture `HOME` opened the forms, verified a read-only preview for screens/bar/desktop, applied the selected form changes, preserved an unknown screen key, and confirmed version/QML/Lua fixtures remained unchanged. Evidence is `docs/evidence/darkshadow-acceptance.json`. The adapter currently supports forms only for version 5.06; automated reload is not included.
+
+## Stage 6: three-way merge after updates
+
+Implemented a line-based diff3 merge on top of the `similar` crate: base snapshot, provider snapshot and the live file as the personal side. Non-overlapping edits merge automatically, identical edits do not conflict, and overlapping hunks become explicit conflicts with `personal` / `updated` / `base` choices. Nothing is written at report or prepare time: `prepare_merge_changes` builds a normal `ChangePreview`, validates that every conflict has a choice, skips unchanged files and defers to the existing transaction. Files without a common base, missing files, symlinks, binary data and oversized files are compare-only. A file removed by the update is shown as `updated_removed` and is never deleted automatically.
+
+Background watcher: a thread polls registered configs once per second, performs a full state reconciliation, coalesces bursts for 500 ms and emits one `configs-changed` event. Window focus triggers `scan_config_changes` against the newest snapshot, so missed events cannot leave stale state. Atomic replacement is reported as one change.
+
+UI: two snapshot selectors, a merge report with base/current/updated columns, mandatory per-conflict radio choice and a manual "prepare transfer" step that opens the shared preview dialog.
+
+Verification: 75 Rust tests and 18 UI tests at the merge checkpoint, then 83 Rust and 21 UI after profiles; TypeScript/Vite and Tauri debug build passed. Real DarkShadow, HDR and `Mon.qml` files were not changed. Commits: `feat: review and merge config changes after updates`, `feat: watch configs and coalesce external changes`.
+
+## Stage 7: named profiles
+
+Profiles store a named subset of a snapshot (`profiles`, `profile_files`, schema version 4). Names are unique per application and limited to 120 characters; files and modes are fixed at creation time. Applying a profile builds the normal preview: files equal to the current state are skipped, paths outside the profile are not deleted, and a symlink or read error blocks the whole preview. The shared preview dialog was extracted from `ConfigSnapshots` and is now used by both profiles and DarkShadow forms.
+
+Verification: 8 profile integration tests cover partial restore, validation, rename, read-only preview, unavailable files, unchanged files, application isolation and the "working look → experiment → return" round trip; 87 Rust tests total. Real configuration was not touched. Commits: `feat: add named configuration profiles`, `test: cover profile round trips and application isolation`.
+
+## Stage 8: release checks
+
+Added `tests/release.rs` covering the complete path: inventory → snapshot → personal edit through the editor pipeline → provider update snapshot → explicit conflict → choice → preview → apply → store restart → rollback through a profile. Paths contain spaces and Cyrillic. Additional tests cover invalid JSON rejection, symlink blocking without following it, and source failures that must not look like an empty up-to-date machine.
+
+Added `docs/adapters.md`, desktop entry (validated with `desktop-file-validate`), scalable icon, `packaging/PKGBUILD` and `scripts/package-arch.sh`. The release binary was built with `npm run tauri -- build --no-bundle` and mapped a window in an isolated `HOME` with `GDK_BACKEND=x11`; no real config was read for the smoke test.
