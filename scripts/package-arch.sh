@@ -5,7 +5,11 @@ set -euo pipefail
 repo=$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$repo/src-tauri/Cargo.toml" | head -1)
 work=$(mktemp -d /tmp/app-config-manager-pkg.XXXXXX)
-trap 'rm -rf "$work"' EXIT
+if [[ ${KEEP_WORK:-0} == 1 ]]; then
+  echo "Work directory kept: $work"
+else
+  trap 'rm -rf "$work"' EXIT
+fi
 
 mkdir -p "$work/src"
 git -C "$repo" archive --format=tar --prefix="app-config-manager-$version/" HEAD \

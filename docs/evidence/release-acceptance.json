@@ -1,0 +1,11 @@
+{
+  "release_build": "npm run tauri -- build --no-bundle",
+  "release_binary": "src-tauri/target/release/app-config-manager",
+  "isolated_home": true,
+  "display_backend": "x11",
+  "native_window_mapped": true,
+  "window_search": "xdotool search --name Менеджер",
+  "real_config_paths_written": false,
+  "notes": "Release binary launched with a temporary HOME and GDK_BACKEND=x11. The app created its local.app-config-manager.desktop data directory and mapped a window; the process was terminated after the check. Real DarkShadow, HDR and Mon.qml paths were not read or written.",
+  "packaging": "packaging/PKGBUILD and scripts/package-arch.sh added; desktop entry validated with desktop-file-validate."
+}
