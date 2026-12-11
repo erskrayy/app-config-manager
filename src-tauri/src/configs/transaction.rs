@@ -453,14 +453,14 @@ impl Store {
             }
             validate_contents(&path, &edit.contents)?;
             let (mut old, old_bytes) = read_state(&path)?;
-            if let Some(expected) = &edit.expected {
-                if !same_state(&old, &expected.hash, &expected.mode) {
-                    return Err(format!(
-                        "Файл изменён вне менеджера: {}. Откройте его заново",
-                        path.display()
-                    )
-                    .into());
-                }
+            if let Some(expected) = &edit.expected
+                && !same_state(&old, &expected.hash, &expected.mode)
+            {
+                return Err(format!(
+                    "Файл изменён вне менеджера: {}. Откройте его заново",
+                    path.display()
+                )
+                .into());
             }
             if let Some(bytes) = old_bytes.as_deref() {
                 // Keep the pre-edit bytes in the object store before the journal is durable.

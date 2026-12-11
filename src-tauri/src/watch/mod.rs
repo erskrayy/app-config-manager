@@ -132,18 +132,10 @@ impl StateTracker {
 /// Coalesces bursts of filesystem changes. A path is reported at most once per
 /// quiet period, so an atomic replace or several rapid writes become a single
 /// understandable change.
+#[derive(Default)]
 pub struct PendingChanges {
     entries: BTreeMap<(String, String), ConfigChange>,
     last_change: Option<Instant>,
-}
-
-impl Default for PendingChanges {
-    fn default() -> Self {
-        Self {
-            entries: BTreeMap::new(),
-            last_change: None,
-        }
-    }
 }
 
 impl PendingChanges {
