@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest';
 import { App } from './App';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 import { invoke } from '@tauri-apps/api/core';
 
 const apps = [

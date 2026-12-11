@@ -32,3 +32,4 @@ export type MergeConflict = { id: number, base: string, personal: string, update
 export type MergeFile = { path: string, status: string, message: string | null, diff: string | null, binary: boolean, conflicts: Array<MergeConflict>, };
 export type MergeReport = { base_snapshot_id: number, updated_snapshot_id: number, files: Array<MergeFile>, };
 export type MergeResolution = { path: string, choices: Array<MergeChoice>, };
+export type ConfigChange = { app_id: string, path: string, kind: string, message: string | null, };

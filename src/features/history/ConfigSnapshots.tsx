@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import type { ChangePreview, ConfigContent, ConfigEdit, ConfigRecord, FileDiff, MergeChoice, MergeReport, MergeResolution, RecoveryReport, SnapshotRecord } from '../../lib/contracts';
+import { listen } from '@tauri-apps/api/event';
+import type { ChangePreview, ConfigChange, ConfigContent, ConfigEdit, ConfigRecord, FileDiff, MergeChoice, MergeReport, MergeResolution, RecoveryReport, SnapshotRecord } from '../../lib/contracts';
 
 const statuses: Record<string, string> = { unchanged: 'Без изменений', modified: 'Изменён', added: 'Добавлен', removed: 'Удалён', permissions: 'Изменены права', symlink: 'Симлинк', unreadable: 'Не прочитан' };
 const mergeStatuses: Record<string, string> = { ready: 'Готово к переносу', conflict: 'Требует выбора', unchanged: 'Без изменений', compare: 'Только сравнение', updated_removed: 'Удалён в обновлении' };
@@ -111,6 +112,7 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
   const [mergeChoices, setMergeChoices] = useState<MergeChoices>({});
   const [mergeBusy, setMergeBusy] = useState(false);
   const [mergeError, setMergeError] = useState('');
+  const [externalChanges, setExternalChanges] = useState<ConfigChange[]>([]);
   const scope = useRef(0);
   const comparisonRequest = useRef(0);
 
@@ -134,9 +136,35 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
   useEffect(() => {
     const epoch = ++scope.current;
     setData(null); setError(''); setPath(''); setLabel(''); setBusy(false); setEditorBusy(false); setRecoveryErrors([]); setComparison(null); setEditor(null); setEditorText(''); setEditorConfigId(null); setPreview(null); setApplied('');
-    setMergeBaseId(null); setMergeUpdatedId(null); setMergeReport(null); setMergeChoices({}); setMergeError(''); setMergeBusy(false);
+    setMergeBaseId(null); setMergeUpdatedId(null); setMergeReport(null); setMergeChoices({}); setMergeError(''); setMergeBusy(false); setExternalChanges([]);
     void load(epoch).catch(err => { if (scope.current === epoch) setError(String(err)); });
     return () => { ++scope.current; ++comparisonRequest.current; };
+  }, [appId]);
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    const refresh = () => {
+      if (disposed) return;
+      void load(scope.current).catch(err => { if (!disposed) setError(String(err)); });
+    };
+    const rescan = () => {
+      invoke<ConfigChange[]>('scan_config_changes', { appId }).then(changes => {
+        if (disposed) return;
+        setExternalChanges(changes);
+        if (changes.length > 0) refresh();
+      }, () => {});
+    };
+    listen<ConfigChange[]>('configs-changed', event => {
+      if (disposed) return;
+      const relevant = event.payload.filter(change => change.app_id === appId);
+      if (relevant.length > 0) {
+        setExternalChanges(relevant);
+        refresh();
+      }
+    }).then(fn => { if (disposed) fn(); else unlisten = fn; }, () => {});
+    window.addEventListener('focus', rescan);
+    return () => { disposed = true; unlisten?.(); window.removeEventListener('focus', rescan); };
   }, [appId]);
 
   useEffect(() => {
@@ -156,7 +184,7 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
     try {
       await invoke<number>(command, command === 'register_config' ? { appId, path } : { appId, label: label.trim() });
       if (scope.current !== epoch) return;
-      if (command === 'register_config') setPath(''); else setLabel('');
+      if (command === 'register_config') setPath(''); else { setLabel(''); setExternalChanges([]); }
       await load(epoch);
     } catch (err) { if (scope.current === epoch) setError(String(err)); }
     finally { if (scope.current === epoch) setBusy(false); }
@@ -242,6 +270,7 @@ export function ConfigSnapshots({ appId }: { appId: string }) {
     <h3>Файлы и снимки</h3>
     {error && !preview && <p className="snapshot-error" role="alert">{error}</p>}
     {recoveryErrors.map(message => <p role="alert" key={message}>{message}</p>)}
+    {externalChanges.length > 0 && <p className="history-note" role="status">Внешние изменения: {externalChanges.length}. Проверьте diff и обновите снимок.</p>}
     <form onSubmit={event => { event.preventDefault(); void mutate('register_config'); }}>
       <input aria-label="Путь к конфигу" placeholder="Абсолютный путь к файлу" value={path} onChange={event => setPath(event.target.value)} disabled={busy || !data} />
       <button disabled={busy || !data || !path.trim()}>Добавить файл</button>

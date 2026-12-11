@@ -5,6 +5,7 @@ use crate::{
     merge::{MergeReport, MergeResolution},
     snapshots::{ConfigRecord, FileDiff, ObjectStore, SnapshotRecord},
     storage::Store,
+    watch::ConfigChange,
 };
 use std::sync::{Arc, Mutex};
 
@@ -79,6 +80,14 @@ pub async fn list_configs(
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<ConfigRecord>, String> {
     snapshot_task(&state, move |store| store.list_configs(&app_id)).await
+}
+
+#[tauri::command]
+pub async fn scan_config_changes(
+    app_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<ConfigChange>, String> {
+    snapshot_task(&state, move |store| store.scan_config_changes(&app_id)).await
 }
 
 #[tauri::command]

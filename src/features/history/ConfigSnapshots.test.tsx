@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { ConfigSnapshots } from './ConfigSnapshots';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 beforeAll(() => { HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); }; });
 const config = { id: 1, app_id: 'pacman:git', path: '/test/Mon.qml' };
 const snapshot = { id: 1, app_id: 'pacman:git', label: 'До правки', created_at: '2026-12-10T12:00:00Z', installed_version: '1', commit: null };
@@ -155,6 +156,21 @@ test('recovery conflicts are shown when configs are opened', async () => {
   });
   render(<ConfigSnapshots appId="pacman:git" />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Требуется восстановление: /test/Mon.qml');
+});
+
+test('window focus performs a full rescan and reports external changes', async () => {
+  vi.mocked(invoke).mockImplementation(async command => {
+    if (command === 'recover_transactions') return { recovered: 0, conflicts: [] };
+    if (command === 'list_configs') return [config];
+    if (command === 'list_snapshots') return [];
+    if (command === 'read_config') return { id: 1, path: config.path, contents: '{}\n', mode: 420, hash: 'a'.repeat(64) };
+    if (command === 'scan_config_changes') return [{ app_id: 'pacman:git', path: config.path, kind: 'modified', message: null }];
+    throw `Unexpected command ${command}`;
+  });
+  render(<ConfigSnapshots appId="pacman:git" />);
+  await screen.findByRole('textbox', { name: 'Содержимое конфига' });
+  window.dispatchEvent(new Event('focus'));
+  expect(await screen.findByRole('status')).toHaveTextContent('Внешние изменения: 1');
 });
 
 test('two snapshots show three-way conflict choices before a normal preview', async () => {

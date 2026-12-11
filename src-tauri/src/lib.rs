@@ -4,6 +4,7 @@ pub mod configs;
 pub mod merge;
 pub mod snapshots;
 pub mod storage;
+pub mod watch;
 
 #[cfg(feature = "desktop")]
 mod commands;
@@ -23,8 +24,16 @@ pub fn run() {
             store
                 .recover_transactions(&objects)
                 .map_err(std::io::Error::other)?;
+            let store = std::sync::Arc::new(std::sync::Mutex::new(store));
+            let watcher = watch::start(
+                app.handle().clone(),
+                store.clone(),
+                std::time::Duration::from_secs(1),
+                std::time::Duration::from_millis(500),
+            );
+            app.manage(watcher);
             app.manage(commands::AppState {
-                store: std::sync::Arc::new(std::sync::Mutex::new(store)),
+                store,
                 scan_lock: tokio::sync::Mutex::new(()),
                 objects: std::sync::Arc::new(objects),
                 darkshadow: std::sync::Arc::new(
@@ -50,7 +59,8 @@ pub fn run() {
             commands::darkshadow_monitors,
             commands::prepare_darkshadow_changes,
             commands::merge_config_snapshots,
-            commands::prepare_merge_changes
+            commands::prepare_merge_changes,
+            commands::scan_config_changes
         ])
         .run(tauri::generate_context!())
         .expect("Не удалось запустить менеджер программ");
