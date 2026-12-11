@@ -9,9 +9,11 @@
   "package": {
     "path": "app-config-manager-0.1.0-1-x86_64.pkg.tar.zst",
     "size_bytes": 3886788,
+    "sha256": "87e398e082df1d6c72bc129d1a85941f76a6969a34b5613f9f30a109d0f7aa0c",
     "pkgbuild": "packaging/PKGBUILD",
     "builder": "scripts/package-arch.sh",
     "desktop_entry_valid": true,
+    "includes_shell_restart": true,
     "contents": [
       "usr/bin/app-config-manager",
       "usr/share/applications/app-config-manager.desktop",
