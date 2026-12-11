@@ -21,7 +21,9 @@ build() {
   export CFLAGS CXXFLAGS LDFLAGS
   npm ci --no-audit --no-fund
   npm run build
-  cargo build --release --manifest-path src-tauri/Cargo.toml
+  # custom-protocol embeds the built frontend; without it the binary keeps
+  # pointing at the Vite dev URL and starts with a blank window.
+  cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
 }
 
 package() {
