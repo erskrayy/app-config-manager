@@ -275,3 +275,36 @@ fn profile_rows_are_scoped_to_one_application() {
     assert_eq!(store.list_profiles(APP).unwrap()[0].id, profile);
     assert!(store.list_profiles("pacman:missing").unwrap().is_empty());
 }
+
+#[test]
+fn schema_three_database_upgrades_to_profiles_without_losing_history() {
+    let f = Fixture::new();
+    let objects = f.objects();
+    let database = f.root.join("history.sqlite3");
+    let path = f.root.join("a.json");
+    fs::write(&path, "a: 1\n").unwrap();
+    let snapshot;
+    {
+        let mut store = f.store();
+        store.register_config(APP, &path).unwrap();
+        snapshot = store.create_snapshot(&objects, APP, "База").unwrap();
+    }
+
+    // Simulate a database written by the previous manager version.
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection
+        .execute_batch("DROP TABLE profile_files; DROP TABLE profiles; PRAGMA user_version = 3;")
+        .unwrap();
+    drop(connection);
+
+    let mut store = Store::open(&database).unwrap();
+    assert_eq!(store.list_snapshots(APP).unwrap().len(), 1);
+    assert_eq!(
+        store.snapshot_files(snapshot).unwrap()[0].path,
+        path.to_str().unwrap()
+    );
+    let profile = store
+        .create_profile(APP, snapshot, "После обновления", &[])
+        .unwrap();
+    assert_eq!(store.list_profiles(APP).unwrap()[0].id, profile);
+}
