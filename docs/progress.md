@@ -98,3 +98,11 @@ Added `docs/adapters.md`, desktop entry (validated with `desktop-file-validate`)
 Read-only inspection of the installed DarkShadow shell showed that `screens.json` is read through a watching `FileView`, while `bar.json` and `desktop.json` are read through `Trigger` components that combine inotify with a slow fallback poll. Normal JSON changes therefore appear without a restart. Structural changes still need one.
 
 Added a manual "Перезапустить оболочку" control to the DarkShadow forms. It first shows a warning that menus and panels will close, then runs `~/.local/bin/rice-desktop restart` once. The adapter refuses to run unless the target home actually contains the DarkShadow shell and the launcher is an executable regular file, and the command goes through the bounded runner with a 20-second timeout. No automatic reload exists. `user.lua` remains a Hyprland concern. Verification: 89 Rust tests, 22 UI tests, clippy without warnings, TypeScript/Vite build.
+
+## Packaging follow-up: the window was empty
+
+The packaged binary was built without `--features custom-protocol`, so it kept the Vite dev URL instead of the embedded frontend and opened an empty window. The PKGBUILD now passes the feature.
+
+A second failure showed up when the binary was forced onto X11: WebKitGTK could not create DMA-BUF buffers (`Failed to create GBM buffer ...`) and the window stayed empty while the app itself ran normally. `main.rs` now sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` for X11 sessions unless the variable is already set; Wayland is untouched.
+
+Verification: extracted package on an isolated `HOME` rendered 2781 unique colours on X11 (1 before the fixes) and scanned 1468 packages; the same build on Wayland rendered 3568 colours. Screenshot: `docs/evidence/ui-window.png`. Commits `f601024`, `55d6b75`.

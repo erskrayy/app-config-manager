@@ -2,14 +2,14 @@
   "release_build": "npm run tauri -- build --no-bundle",
   "release_binary": "src-tauri/target/release/app-config-manager",
   "isolated_home": true,
-  "display_backend": "x11",
+  "display_backend": "wayland and x11",
   "native_window_mapped": true,
   "window_search": "xdotool search --name Менеджер",
   "real_config_paths_written": false,
   "package": {
     "path": "app-config-manager-0.1.0-1-x86_64.pkg.tar.zst",
-    "size_bytes": 3886788,
-    "sha256": "87e398e082df1d6c72bc129d1a85941f76a6969a34b5613f9f30a109d0f7aa0c",
+    "size_bytes": 3985738,
+    "sha256": "9706a8575acde74e6b60020bbca408dab2b3c9ec8ba0225bfd62ceff9b8b0859",
     "pkgbuild": "packaging/PKGBUILD",
     "builder": "scripts/package-arch.sh",
     "desktop_entry_valid": true,
@@ -20,7 +20,13 @@
       "usr/share/icons/hicolor/scalable/apps/app-config-manager.svg",
       "usr/share/doc/app-config-manager/README.md"
     ],
-    "depends": ["glibc", "gcc-libs", "gtk3", "webkit2gtk-4.1"]
+    "depends": [
+      "glibc",
+      "gcc-libs",
+      "gtk3",
+      "webkit2gtk-4.1"
+    ],
+    "embeds_frontend": true
   },
   "packaged_smoke": {
     "extracted_to_temp": true,
@@ -33,6 +39,23 @@
       "objects/"
     ]
   },
-  "known_build_issue": "makepkg enables -flto=auto for C/C++; rust-lld cannot link the LTO objects inside the bundled SQLite archive, so the PKGBUILD strips that flag before cargo build.",
-  "notes": "Release binary and the extracted package were launched with temporary HOMEs and GDK_BACKEND=x11. Real DarkShadow, HDR and Mon.qml paths were not read or written. The package was not installed into the live system."
+  "known_build_issue": "makepkg enables -flto=auto for C/C++; rust-lld cannot link the LTO objects inside the bundled SQLite archive, so the PKGBUILD strips that flag before cargo build. Separately, cargo build must pass --features custom-protocol, otherwise the binary keeps the Vite dev URL and opens an empty window.",
+  "notes": "Release binary and the extracted package were launched with temporary HOMEs and GDK_BACKEND=x11. Real DarkShadow, HDR and Mon.qml paths were not read or written. The package was not installed into the live system. Both backends now render the interface; X11 gets a WEBKIT_DISABLE_DMABUF_RENDERER fallback because WebKitGTK fails to create GBM buffers there.",
+  "ui_rendered": {
+    "wayland": {
+      "unique_colors": 3568,
+      "apps_scanned": 1468,
+      "screenshot": "docs/evidence/ui-window.png"
+    },
+    "x11": {
+      "unique_colors": 3568,
+      "apps_scanned": 1468,
+      "note": "needed WEBKIT_DISABLE_DMABUF_RENDERER=1 before the main.rs fallback"
+    },
+    "x11_from_package": {
+      "unique_colors": 2781,
+      "apps_scanned": 1468,
+      "env_fallback_applied_by_app": true
+    }
+  }
 }
