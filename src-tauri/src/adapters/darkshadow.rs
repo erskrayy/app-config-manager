@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
+    fs,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 use ts_rs::TS;
@@ -166,6 +168,30 @@ impl DarkShadowAdapter {
                 .map(PathBuf::from)
                 .unwrap_or_default(),
         )
+    }
+
+    /// Returns the DarkShadow desktop launcher only when this really is a
+    /// DarkShadow home and the launcher is executable. The caller runs it with
+    /// `restart` after an explicit confirmation; nothing is reloaded silently.
+    pub fn shell_restart_script(&self) -> Result<PathBuf> {
+        if self.home.as_os_str().is_empty() {
+            return Err("HOME не задан, оболочку перезапустить нельзя".into());
+        }
+        let shell = self.home.join(".config/quickshell/rice-desktop/shell.qml");
+        if !shell.is_file() {
+            return Err("Оболочка DarkShadow не найдена в этом профиле".into());
+        }
+        let script = self.home.join(".local/bin/rice-desktop");
+        let metadata = fs::metadata(&script)
+            .map_err(|_| format!("Не найден запускатор оболочки: {}", script.display()))?;
+        if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
+            return Err(format!(
+                "Запускатор оболочки не является исполняемым файлом: {}",
+                script.display()
+            )
+            .into());
+        }
+        Ok(script)
     }
 
     pub fn app_record(&self) -> Result<Option<crate::catalog::model::AppRecord>> {
@@ -359,8 +385,8 @@ fn detection_from_files(files: &[DarkShadowFile]) -> DarkShadowDetection {
             known_configs,
             schema_supported,
             json_forms: schema_supported && files.iter().any(|file| file.editable && file.exists),
-            // Reloading the shell is intentionally not automated in this first adapter.
-            reload: false,
+            // Explicit, user-confirmed restart through the DarkShadow launcher.
+            reload: true,
         },
         errors,
     }

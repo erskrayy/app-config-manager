@@ -39,6 +39,29 @@ pub async fn darkshadow_monitors() -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
+pub async fn restart_darkshadow_shell(state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let adapter = state.darkshadow.clone();
+    let script = tokio::task::spawn_blocking(move || {
+        adapter
+            .shell_restart_script()
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let program = script
+        .to_str()
+        .ok_or_else(|| "Путь к оболочке не в UTF-8".to_string())?;
+    catalog::runner::run(
+        program,
+        &["restart"],
+        std::time::Duration::from_secs(20),
+        64 * 1024,
+    )
+    .await?;
+    Ok("Оболочка перезапущена. Меню и панели закроются и появятся снова.".into())
+}
+
+#[tauri::command]
 pub async fn prepare_darkshadow_changes(
     edits: Vec<DarkShadowEdit>,
     state: tauri::State<'_, AppState>,

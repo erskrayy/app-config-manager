@@ -58,6 +58,7 @@ pub fn run() {
             commands::recover_transactions,
             commands::darkshadow_settings,
             commands::darkshadow_monitors,
+            commands::restart_darkshadow_shell,
             commands::prepare_darkshadow_changes,
             commands::merge_config_snapshots,
             commands::prepare_merge_changes,

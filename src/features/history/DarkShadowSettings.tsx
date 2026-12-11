@@ -42,6 +42,9 @@ export function DarkShadowSettings() {
   const [conflicts, setConflicts] = useState<string[]>([]);
   const [monitors, setMonitors] = useState<string[]>([]);
   const [applied, setApplied] = useState('');
+  const [reloadAsk, setReloadAsk] = useState(false);
+  const [reloadStatus, setReloadStatus] = useState('');
+  const [reloadBusy, setReloadBusy] = useState(false);
   useEffect(() => {
     let active = true;
     void Promise.all([
@@ -97,11 +100,27 @@ export function DarkShadowSettings() {
     } catch (err) { setError(String(err)); }
     finally { setBusy(false); }
   }
+  async function restartShell() {
+    setReloadBusy(true); setError(''); setReloadStatus('');
+    try {
+      setReloadStatus(await invoke<string>('restart_darkshadow_shell'));
+      setReloadAsk(false);
+    } catch (err) { setError(String(err)); }
+    finally { setReloadBusy(false); }
+  }
 
   return <section className="darkshadow-settings" aria-label="Настройки DarkShadow">
     <h3>Настройки DarkShadow</h3>
     {settings?.detection.version && <p>Версия: <code>{settings.detection.version}</code></p>}
-    <p className="history-note">Неизвестные ключи сохраняются. После применения перезапустите оболочку вручную.</p>
+    <p className="history-note">Неизвестные ключи сохраняются. screens.json, bar.json и desktop.json оболочка читает сама, без перезапуска. Перезапуск нужен после структурных изменений: новые файлы, QML или список приложений.</p>
+    <div className="shell-restart">
+      {reloadAsk ? <div role="alert">
+        <p>Меню и панели закроются на несколько секунд и появятся снова. Несохранённые формы останутся здесь. Перезапустить оболочку?</p>
+        <button disabled={reloadBusy} onClick={() => void restartShell()}>Да, перезапустить</button>
+        <button disabled={reloadBusy} onClick={() => setReloadAsk(false)}>Отмена</button>
+      </div> : <button disabled={reloadBusy} onClick={() => { setReloadStatus(''); setReloadAsk(true); }}>Перезапустить оболочку</button>}
+      {reloadStatus && <p role="status">{reloadStatus}</p>}
+    </div>
     {error && !preview && <p role="alert">{error}</p>}
     {conflicts.map(message => <p role="alert" key={message}>{message}</p>)}
     {settings?.detection.errors.map(message => <p role="alert" key={message}>{message}</p>)}

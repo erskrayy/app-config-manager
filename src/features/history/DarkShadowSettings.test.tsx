@@ -115,3 +115,26 @@ test('incompatible known field types keep the whole file text-only', async () =>
   expect(screen.queryByLabelText('Главный монитор')).not.toBeInTheDocument();
   expect(screen.getByText('Проверить настройки')).toBeDisabled();
 });
+
+test('shell restart asks for confirmation and never runs on cancel', async () => {
+  const calls: string[] = [];
+  vi.mocked(invoke).mockImplementation(async command => {
+    calls.push(command);
+    if (command === 'darkshadow_settings') return settings;
+    if (command === 'recover_transactions') return { recovered: 0, conflicts: [] };
+    if (command === 'darkshadow_monitors') return [];
+    if (command === 'restart_darkshadow_shell') return 'Оболочка перезапущена';
+    return {};
+  });
+  render(<DarkShadowSettings />);
+  await screen.findByText('Версия:');
+  await fireEvent.click(screen.getByRole('button', { name: 'Перезапустить оболочку' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Меню и панели закроются');
+  await fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+  expect(calls).not.toContain('restart_darkshadow_shell');
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Перезапустить оболочку' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Да, перезапустить' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Оболочка перезапущена');
+  expect(calls).toContain('restart_darkshadow_shell');
+});

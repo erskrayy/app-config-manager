@@ -18,6 +18,9 @@
 .darkshadow-settings input:not([type=checkbox]), .darkshadow-settings select { max-width: 150px; min-width: 0; color: inherit; background: #202326; border: 1px solid var(--line); padding: 6px; }
 .darkshadow-settings code { overflow-wrap: anywhere; }
 .darkshadow-settings > button { border: 1px solid var(--line); background: #202326; padding: 8px; }
+.shell-restart { margin: 10px 0 16px; padding: 10px; border: 1px solid var(--line); border-radius: 4px; }
+.shell-restart p { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+.shell-restart button { margin-right: 8px; border: 1px solid var(--line); background: #202326; padding: 6px 10px; }
 body { margin: 0; }
 button, input { font: inherit; }
 button { color: inherit; cursor: pointer; }

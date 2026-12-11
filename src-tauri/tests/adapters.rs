@@ -321,3 +321,21 @@ fn qml_and_lua_are_not_editable_through_adapter() {
         .unwrap_err();
     assert!(error.to_string().contains("текстовым редактором"));
 }
+
+#[test]
+fn shell_restart_requires_a_executable_launcher_and_shell() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new();
+    assert!(fixture.adapter().shell_restart_script().is_err());
+    fixture.write(".config/quickshell/rice-desktop/shell.qml", "ShellRoot { }");
+    assert!(fixture.adapter().shell_restart_script().is_err());
+
+    fixture.write(".local/bin/rice-desktop", "#!/bin/sh\nexit 0\n");
+    let script = fixture.home.path().join(".local/bin/rice-desktop");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(fixture.adapter().shell_restart_script().is_err());
+
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(fixture.adapter().shell_restart_script().unwrap(), script);
+}

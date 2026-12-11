@@ -92,3 +92,9 @@ Verification: 8 profile integration tests cover partial restore, validation, ren
 Added `tests/release.rs` covering the complete path: inventory → snapshot → personal edit through the editor pipeline → provider update snapshot → explicit conflict → choice → preview → apply → store restart → rollback through a profile. Paths contain spaces and Cyrillic. Additional tests cover invalid JSON rejection, symlink blocking without following it, and source failures that must not look like an empty up-to-date machine.
 
 Added `docs/adapters.md`, desktop entry (validated with `desktop-file-validate`), scalable icon, `packaging/PKGBUILD` and `scripts/package-arch.sh`. The release binary was built with `npm run tauri -- build --no-bundle` and mapped a window in an isolated `HOME` with `GDK_BACKEND=x11`; no real config was read for the smoke test.
+
+## Stage 5 follow-up: explicit shell restart
+
+Read-only inspection of the installed DarkShadow shell showed that `screens.json` is read through a watching `FileView`, while `bar.json` and `desktop.json` are read through `Trigger` components that combine inotify with a slow fallback poll. Normal JSON changes therefore appear without a restart. Structural changes still need one.
+
+Added a manual "Перезапустить оболочку" control to the DarkShadow forms. It first shows a warning that menus and panels will close, then runs `~/.local/bin/rice-desktop restart` once. The adapter refuses to run unless the target home actually contains the DarkShadow shell and the launcher is an executable regular file, and the command goes through the bounded runner with a 20-second timeout. No automatic reload exists. `user.lua` remains a Hyprland concern. Verification: 89 Rust tests, 22 UI tests, clippy without warnings, TypeScript/Vite build.
